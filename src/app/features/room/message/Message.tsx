@@ -123,20 +123,57 @@ const getThreadBundledRelationship = (
   return undefined;
 };
 
+/**
+ * Thread replies loaded into memory, regardless of which timeline they belong to.
+ *
+ * Synapse omits bundled aggregations on unlimited (incremental) sync timelines and
+ * matrix-js-sdk keeps the first-seen MatrixEvent instance, so a thread root can stay
+ * without `unsigned.m.relations` forever. After a limited sync the replies also leave
+ * the live timeline, which is why scanning only `getLiveTimeline()` loses the count.
+ * `room.relations` aggregates every loaded relation event (live, pagination, context),
+ * so it is the stable source for a locally known reply count.
+ */
+const getLoadedThreadReplies = (room: Room, rootId: string): MatrixEvent[] => {
+  const seenIds = new Set<string>();
+
+  return room.relations
+    .getAllChildEventsForEvent(rootId)
+    .filter((event) => {
+      if (event.isRedacted()) return false;
+
+      const relation = event.getRelation();
+      return (
+        !!relation &&
+        THREAD_REL_TYPES.includes(relation.rel_type ?? '') &&
+        relation.event_id === rootId
+      );
+    })
+    .filter((event) => {
+      const eventId = event.getId();
+      if (!eventId) return true;
+      if (seenIds.has(eventId)) return false;
+      seenIds.add(eventId);
+      return true;
+    })
+    .sort((a, b) => a.getTs() - b.getTs());
+};
+
 const getThreadReplyCount = (room: Room, event: MatrixEvent): number => {
   const eventId = event.getId();
   if (!eventId) return 0;
 
   const bundledCount = getThreadBundledRelationship(event)?.count;
-  if (typeof bundledCount === 'number') return bundledCount;
+  // A positive server count is authoritative. `0` can be stale/incomplete, so keep
+  // looking for replies that are already loaded locally.
+  if (typeof bundledCount === 'number' && bundledCount > 0) return bundledCount;
 
   const thread = room.getThread(eventId);
   if (thread?.length) return thread.length;
 
-  return room
-    .getLiveTimeline()
-    .getEvents()
-    .filter((e) => getThreadRelationRootId(e) === eventId).length;
+  const loadedCount = getLoadedThreadReplies(room, eventId).length;
+  if (loadedCount > 0) return loadedCount;
+
+  return typeof bundledCount === 'number' ? bundledCount : 0;
 };
 
 type MessageQuickReactionsProps = {
@@ -821,11 +858,9 @@ export const Message = as<'div', MessageProps>(
 
     // Check if this message is a thread root with replies
     const mEventId = mEvent.getId();
-    const allEvents = room.getLiveTimeline().getEvents();
     const sdkThreadEvents = mEventId ? room.getThread(mEventId)?.events ?? [] : [];
     const threadReplies = mEventId
-      ? [...allEvents, ...sdkThreadEvents]
-          .filter((e) => getThreadRelationRootId(e) === mEventId)
+      ? [...getLoadedThreadReplies(room, mEventId), ...sdkThreadEvents]
           .filter(
             (event, index, events) => events.findIndex((e) => e.getId() === event.getId()) === index
           )

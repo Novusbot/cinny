@@ -168,10 +168,18 @@
 * **Кнопка "X replies":**
     * **Файл:** `src/app/features/room/message/Message.tsx`
     * **Реализация:**
-        * Проверка является ли сообщение корнем треда: `room.getLiveTimeline().getEvents().filter(e => e.threadRootId === mEventId).length`
+        * Счётчик берётся по приоритету: `unsigned.m.relations.m.thread.count` (или `io.element.thread`) → SDK-тред → все загруженные ответы из `room.relations.getAllChildEventsForEvent(eventId)`
+        * `count: 0` от сервера не считается окончательным: если ответы уже загружены локально, показывается их количество
+        * `room.relations` хранит ответы независимо от таймлайна, поэтому счётчик не теряется после limited sync и jump-to-unread
         * Если есть ответы (`replyCount > 0`), отображается кнопка под текстом сообщения
         * Формат кнопки: `{replyCount} replies` с иконкой `Icons.Thread`
         * Стили: `Button` из folds, variant="Surface", fill="None", radii="Pill"
+
+    * **Почему не хватало `room.getLiveTimeline()`:**
+        * Synapse не прикладывает bundled aggregations к unlimited (incremental) `/sync`, поэтому корень может прийти без `unsigned.m.relations`
+        * После limited sync (переподключение / jump-to-unread) ответы переезжают в старый таймлайн и пропадают из `getLiveTimeline()`, хотя остаются в памяти
+        * Старый скан только live-ленты давал `0` и кнопка исчезала, хотя Element показывал «5 replies»
+        * Теперь счётчик и превью последнего ответа строятся по `room.relations`, куда SDK складывает все загруженные relation-события (live, пагинация, `/context`)
 
 * **Просмотр треда (ThreadTimeline):**
     * **Файл:** `src/app/features/room/ThreadTimeline.tsx`
