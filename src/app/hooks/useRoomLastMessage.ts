@@ -15,6 +15,8 @@ import {
   EventDecryptionIdle,
   EventDecryptionSuccess,
 } from '../../client/decryption';
+import { redacted } from '../../client/room/relations';
+import { Timeline } from '../../client/room';
 
 export interface LastMessageInfo {
   senderId: string | null;
@@ -48,6 +50,19 @@ const formatMessageBody = (event: MessageEventWithoutRoomId): string | undefined
     return content.body;
   }
   return undefined;
+};
+
+const isRedacted = (
+  event: MessageEventWithoutRoomId,
+  redactedSet?: ReadonlySet<string> | Set<string>
+): boolean => {
+  return (
+    redacted(event) ||
+    Boolean(redactedSet?.has(event.event_id)) ||
+    !event.content ||
+    typeof event.content !== 'object' ||
+    Object.keys(event.content).length === 0
+  );
 };
 
 export const useRoomLastMessage = (
@@ -128,13 +143,43 @@ export const useRoomLastMessage = (
 
   useEffect(() => {
     activeRef.current = true;
+    let hasProcessed = false;
     let lastProcessedEventId: string | undefined;
 
+    let timelineUnsubs: (() => void)[] = [];
+
+    const clearTimelineSubs = () => {
+      timelineUnsubs.forEach((unsub) => unsub());
+      timelineUnsubs = [];
+    };
+
+    let currentTimeline: Timeline | undefined;
+
     const update = () => {
-      const event = ct.roomToLatestEvent.read.get(roomId);
-      if (event?.event_id === lastProcessedEventId && lastProcessedEventId !== undefined) {
+      let event = ct.roomToLatestEvent.read.get(roomId);
+      const timeline = ct.roomToTimeline.read.get(roomId);
+
+      if (event && isRedacted(event, timeline?.relations.redacted.read)) {
+        if (timeline) {
+          const events = timeline.batch.read.messages.events;
+          let prevEvent: MessageEventWithoutRoomId | undefined;
+          for (let i = events.length - 1; i >= 0; i -= 1) {
+            const ev = events[i];
+            if (!isRedacted(ev, timeline.relations.redacted.read)) {
+              prevEvent = ev;
+              break;
+            }
+          }
+          event = prevEvent;
+        } else {
+          event = undefined;
+        }
+      }
+
+      if (hasProcessed && event?.event_id === lastProcessedEventId) {
         return;
       }
+      hasProcessed = true;
       lastProcessedEventId = event?.event_id;
       const info = extractMessageInfo(event);
       if (activeRef.current) {
@@ -142,12 +187,35 @@ export const useRoomLastMessage = (
       }
     };
 
+    const attachTimeline = (timeline: Timeline | undefined) => {
+      if (timeline === currentTimeline) return;
+      clearTimelineSubs();
+      currentTimeline = timeline;
+      if (timeline) {
+        timelineUnsubs.push(
+          timeline.relations.redacted.subscribe(update),
+          timeline.batch.subscribe(update)
+        );
+      }
+    };
+
+    const onTimelineChange = () => {
+      const timeline = ct.roomToTimeline.read.get(roomId);
+      attachTimeline(timeline);
+      update();
+    };
+
+    attachTimeline(ct.roomToTimeline.read.get(roomId));
     update();
 
     const unsubscribe = ct.roomToLatestEvent.subscribe(update);
+    const unsubRoomToTimeline = ct.roomToTimeline.subscribe(onTimelineChange);
+
     return () => {
       activeRef.current = false;
       unsubscribe();
+      unsubRoomToTimeline();
+      clearTimelineSubs();
       decryptionUnsubRef.current?.();
       decryptionUnsubRef.current = undefined;
     };

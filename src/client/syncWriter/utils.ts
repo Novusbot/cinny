@@ -52,7 +52,7 @@ import {
 } from '../storage/collections';
 import { ThreadId } from '../../types/matrix/room';
 import { getLatestEventSyncFilter } from '../filter';
-import { replacement } from '../room/relations';
+import { redacted, replacement } from '../room/relations';
 
 export const writeAccountData = async (
   ct: ClientContext,
@@ -248,7 +248,7 @@ export const writeJoinRoomLatestEvent = async (
         ? supportedTypes.includes(event.type) && !replacement(event)
         : supportedTypes.includes(event.type);
 
-      if (allow) {
+      if (allow && !redacted(event)) {
         roomLatestEventObjects.push({
           id: roomId,
           event,
