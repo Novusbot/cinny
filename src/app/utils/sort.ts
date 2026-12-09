@@ -1,60 +1,52 @@
-import { MatrixClient, Room } from 'matrix-js-sdk';
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { ClientContext } from '../../client/context';
 
 export type SortFunc<T> = (a: T, b: T) => number;
 
-// Надежная функция получения времени последнего значимого события
-const getReliableTimestamp = (room: Room | null | undefined): number => {
-  if (!room) return 0;
+export const activityTsScope = (
+  ct: ClientContext,
+  roomToLatestEvent: Map<string, MessageEventWithoutRoomId>
+) => {
+  const getTs = (rId: string) =>
+    roomToLatestEvent.get(rId)?.origin_server_ts ??
+    ct.state.join.create.read.find((ev) => ev.roomId === rId)?.event.origin_server_ts;
 
-  const events = room.timeline || room.getLiveTimeline()?.getEvents() || [];
-
-  // Идем с конца таймлайна и ищем первое ЗНАЧИМОЕ событие
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i];
-    if (!ev || typeof ev.getType !== 'function') continue;
-
-    const type = ev.getType();
-
-    // Учитываем только реальные сообщения (текст, файлы, зашифрованные данные, стикеры)
-    if (type === 'm.room.message' || type === 'm.room.encrypted' || type === 'm.sticker') {
-      const ts = ev.getTs();
-      if (ts && !isNaN(ts)) {
-        return ts; // Нашли время реального сообщения!
-      }
-    }
-  }
-
-  // Если значимых сообщений в локальном кэше нет, фоллбэк на кэш SDK
-  return room.getLastActiveTimestamp() || 0;
+  return getTs;
 };
 
-// Хронологическая сортировка (заменяет A-Z)
-export const factoryRoomIdByAtoZ =
-  (mx: MatrixClient): SortFunc<string> =>
-  (a, b) => {
-    const room1 = mx.getRoom(a);
-    const room2 = mx.getRoom(b);
-    return getReliableTimestamp(room2) - getReliableTimestamp(room1);
-  };
-
-// Хронологическая сортировка (основная)
 export const factoryRoomIdByActivity =
-  (mx: MatrixClient): SortFunc<string> =>
-  (a, b) => {
-    const room1 = mx.getRoom(a);
-    const room2 = mx.getRoom(b);
-    return getReliableTimestamp(room2) - getReliableTimestamp(room1);
-  };
+  (getLatestEventTs: (roomId: string) => number | undefined): SortFunc<string> =>
+  (a, b) =>
+    (getLatestEventTs(b) ?? Number.MIN_SAFE_INTEGER) -
+    (getLatestEventTs(a) ?? Number.MIN_SAFE_INTEGER);
 
-// Сортировка: pinned rooms first, then by activity
-export const factoryRoomIdByPinnedThenActivity =
-  (mx: MatrixClient, pinnedRooms: Set<string>): SortFunc<string> =>
+export const factoryRoomIdByAtoZ =
+  (getRoomName: (roomId: string) => string | undefined): SortFunc<string> =>
   (a, b) => {
-    const aPinned = pinnedRooms.has(a);
-    const bPinned = pinnedRooms.has(b);
-    if (aPinned && !bPinned) return -1;
-    if (!aPinned && bPinned) return 1;
-    return factoryRoomIdByActivity(mx)(a, b);
+    let aName = getRoomName(a) ?? '';
+    let bName = getRoomName(b) ?? '';
+
+    // remove "#" from the room name
+    // To ignore it in sorting
+    aName = aName.replace(/#/g, '');
+    bName = bName.replace(/#/g, '');
+
+    if (aName.toLowerCase() < bName.toLowerCase()) {
+      return -1;
+    }
+    if (aName.toLowerCase() > bName.toLowerCase()) {
+      return 1;
+    }
+    return 0;
   };
 
 export const factoryRoomIdByUnreadCount =

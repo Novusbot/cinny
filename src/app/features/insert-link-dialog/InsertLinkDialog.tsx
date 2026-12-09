@@ -1,199 +1,145 @@
-import React, {
-  ChangeEventHandler,
-  KeyboardEventHandler,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+/*
+Cinny Project
+Copyright 2024-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
+import React, { FormEventHandler, KeyboardEventHandler, useEffect, useRef, useState } from 'react';
 import {
-  Overlay,
-  OverlayBackdrop,
-  OverlayCenter,
   Box,
+  Button,
+  Dialog,
   Header,
-  config,
-  Text,
-  IconButton,
   Icon,
+  IconButton,
   Icons,
   Input,
   Modal,
-  toRem,
-  Button,
+  Overlay,
+  OverlayBackdrop,
+  OverlayCenter,
+  Text,
+  config,
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { isKeyHotkey } from 'is-hotkey';
-import { useCloseInsertLinkDialog, useInsertLinkDialogState } from '../../state/hooks/insertLinkDialog';
-import { stopPropagation } from '../../utils/keyboard';
 import { useDialogStack } from '../../hooks/useDialogStack';
+import {
+  useCloseInsertLinkDialog,
+  useInsertLinkDialogState,
+} from '../../state/hooks/insertLinkDialog';
+import { InsertLinkDialogState } from '../../state/insertLinkDialog';
+import { stopPropagation } from '../../utils/keyboard';
 
-export function InsertLinkDialog() {
-  const dialogState = useInsertLinkDialogState();
-  const closeDialog = useCloseInsertLinkDialog();
+export type InsertLinkDialogProps = {
+  state?: InsertLinkDialogState;
+  requestClose?: () => void;
+};
+
+export function InsertLinkDialog(props?: InsertLinkDialogProps) {
+  const hookState = useInsertLinkDialogState();
+  const hookCloseDialog = useCloseInsertLinkDialog();
+  const state = props?.state ?? hookState;
+  const closeDialog = props?.requestClose ?? hookCloseDialog;
+
+  const { mount, unmount } = useDialogStack();
+  useEffect(() => {
+    mount();
+    return () => {
+      unmount();
+    };
+  }, [mount, unmount]);
+
+  const [text, setText] = useState(state?.initialText ?? '');
+  const [url, setUrl] = useState(state?.initialUrl ?? '');
+
   const textInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
-  const dialogStack = useDialogStack();
 
-  const [text, setText] = useState(dialogState?.initialText || '');
-  const [url, setUrl] = useState(dialogState?.initialUrl || '');
+  if (!state) return null;
 
-  // Register this dialog in the global navigation stack
-  useEffect(() => {
-    dialogStack.mount();
-    return () => dialogStack.unmount();
-  }, [dialogStack]);
-
-  // Wrapper for closeDialog to log all close attempts
-  const handleRequestClose = useCallback(() => {
+  const handleSubmit: FormEventHandler = (evt) => {
+    evt.preventDefault();
+    const trimmedUrl = url.trim();
+    if (!trimmedUrl) return;
+    const trimmedText = text.trim();
+    state.onInsert(trimmedText, trimmedUrl);
     closeDialog();
-  }, [closeDialog]);
-
-  // Auto-focus URL field if text is already filled
-  useEffect(() => {
-    if (text && urlInputRef.current) {
-      urlInputRef.current.focus();
-    } else if (textInputRef.current) {
-      textInputRef.current.focus();
-    }
-  }, []);
-
-  // Root-level ESC handler to catch ESC even when focus is not in input fields
-  // This prevents event bubbling to Room.tsx global handler
-  const handleRootKeyDown: KeyboardEventHandler<HTMLDivElement> = (evt) => {
-    if (isKeyHotkey('escape', evt)) {
-      // ЖЕСТКО блокируем всплытие события до Room.tsx / window
-      evt.stopPropagation();
-      if (evt.nativeEvent && evt.nativeEvent.stopImmediatePropagation) {
-        evt.nativeEvent.stopImmediatePropagation();
-      }
-      handleRequestClose();
-    }
   };
 
-  const handleTextChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
-    setText(evt.currentTarget.value);
-  };
-
-  const handleUrlChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
-    setUrl(evt.currentTarget.value);
-  };
-
-  const handleKeyDown: KeyboardEventHandler<HTMLInputElement> = (evt) => {
-    if (isKeyHotkey('escape', evt)) {
-      // ЖЕСТКО блокируем всплытие события до Room.tsx / window
-      evt.stopPropagation();
-      if (evt.nativeEvent && evt.nativeEvent.stopImmediatePropagation) {
-        evt.nativeEvent.stopImmediatePropagation();
-      }
-      handleRequestClose();
-      return;
-    }
-    if (isKeyHotkey('enter', evt)) {
+  const handleKeyDown: KeyboardEventHandler = (evt) => {
+    if (evt.key === 'Escape') {
       evt.preventDefault();
-      handleInsert();
+      closeDialog();
     }
   };
-
-  const handleInsert = useCallback(() => {
-    if (!url.trim()) {
-      // Don't allow inserting without URL
-      return;
-    }
-
-    if (dialogState?.onInsert) {
-      dialogState.onInsert(text.trim(), url.trim());
-    }
-    closeDialog();
-  }, [dialogState, text, url, closeDialog]);
-
-  if (!dialogState) return null;
 
   return (
-    <Overlay open backdrop={<OverlayBackdrop />} onKeyDown={handleRootKeyDown}>
+    <Overlay open backdrop={<OverlayBackdrop />}>
       <OverlayCenter>
         <FocusTrap
           focusTrapOptions={{
-            initialFocus: () => textInputRef.current,
+            initialFocus: () =>
+              (state.initialText ? urlInputRef.current : textInputRef.current) ?? undefined,
             clickOutsideDeactivates: true,
-            onDeactivate: handleRequestClose,
+            onDeactivate: closeDialog,
             escapeDeactivates: stopPropagation,
           }}
         >
-          <Modal id="cinny-insert-link-dialog" size="400" style={{ borderRadius: config.radii.R500 }}>
-            {/* Header */}
+          <Modal size="300" as={Dialog} variant="Surface" onKeyDown={handleKeyDown}>
             <Header
               size="500"
-              style={{ padding: `0 ${config.space.S200} 0 ${config.space.S400}` }}
+              style={{
+                padding: `0 ${config.space.S200} 0 ${config.space.S400}`,
+                borderBottomWidth: config.borderWidth.B300,
+              }}
+              variant="Surface"
             >
               <Box grow="Yes">
-                <Text size="H4" truncate>
-                  Вставить ссылку
-                </Text>
+                <Text size="H4">Insert Link</Text>
               </Box>
-              <Box shrink="No">
-                <IconButton size="300" radii="300" onClick={handleRequestClose}>
-                  <Icon src={Icons.Cross} />
-                </IconButton>
-              </Box>
+              <IconButton size="300" radii="300" onClick={closeDialog}>
+                <Icon src={Icons.Cross} />
+              </IconButton>
             </Header>
-
-            {/* Form */}
-            <Box direction="Column" gap="300" style={{ padding: `${config.space.S300} ${config.space.S400}` }}>
+            <Box
+              as="form"
+              onSubmit={handleSubmit}
+              style={{ padding: config.space.S400 }}
+              direction="Column"
+              gap="400"
+            >
               <Box direction="Column" gap="100">
-                <Text size="T300" style={{ fontWeight: 600 }}>
-                  Текст
-                </Text>
+                <Text size="L400">Text</Text>
                 <Input
                   ref={textInputRef}
                   size="500"
                   variant="Background"
-                  radii="400"
-                  outlined
-                  placeholder="Текст ссылки"
                   value={text}
-                  onChange={handleTextChange}
-                  onKeyDown={handleKeyDown}
+                  onChange={(e) => setText(e.currentTarget.value)}
+                  placeholder="Text"
                 />
               </Box>
-
               <Box direction="Column" gap="100">
-                <Text size="T300" style={{ fontWeight: 600 }}>
-                  Ссылка
-                </Text>
+                <Text size="L400">Link</Text>
                 <Input
                   ref={urlInputRef}
                   size="500"
                   variant="Background"
-                  radii="400"
-                  outlined
-                  placeholder="https://example.com"
                   value={url}
-                  onChange={handleUrlChange}
-                  onKeyDown={handleKeyDown}
+                  onChange={(e) => setUrl(e.currentTarget.value)}
+                  placeholder="https://example.com"
+                  required
                 />
               </Box>
-
-              <Box direction="Row" gap="200" style={{ marginTop: config.space.S200 }}>
-                <Button
-                  size="400"
-                  variant="Primary"
-                  fill="Solid"
-                  radii="400"
-                  onClick={handleInsert}
-                  disabled={!url.trim()}
-                  style={{ flex: 1 }}
-                >
-                  <Text size="B300">Добавить</Text>
+              <Box direction="Row" gap="200" justifyContent="End">
+                <Button type="button" variant="Secondary" fill="Soft" onClick={closeDialog}>
+                  <Text size="B400">Cancel</Text>
                 </Button>
-                <Button
-                  size="400"
-                  variant="Secondary"
-                  fill="None"
-                  radii="400"
-                  onClick={handleRequestClose}
-                >
-                  <Text size="B300">Отмена</Text>
+                <Button type="submit" variant="Primary" disabled={!url.trim()}>
+                  <Text size="B400">Insert</Text>
                 </Button>
               </Box>
             </Box>
@@ -205,6 +151,8 @@ export function InsertLinkDialog() {
 }
 
 export function InsertLinkDialogRenderer() {
-  const dialogState = useInsertLinkDialogState();
-  return dialogState ? <InsertLinkDialog /> : null;
+  const state = useInsertLinkDialogState();
+
+  if (!state) return null;
+  return <InsertLinkDialog state={state} />;
 }

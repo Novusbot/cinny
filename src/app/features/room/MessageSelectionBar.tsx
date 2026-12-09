@@ -1,12 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { Box, Icon, IconButton, Icons, Spinner, Text, color, config } from 'folds';
-import { Room } from 'matrix-js-sdk';
 import { MessageDeletePrompt } from './message';
 import { useMessageSelection } from '../../state/hooks/messageSelection';
 import { pluralMessages } from '../../utils/i18n';
 
 type MessageSelectionBarProps = {
-  room: Room;
+  roomId: string;
   onDelete: (reason: string) => void;
   onForward: () => void;
   deleting: boolean;
@@ -21,14 +20,14 @@ type MessageSelectionBarProps = {
  * Показывается вместо инпута, пока в комнате есть выделенные сообщения.
  */
 export function MessageSelectionBar({
-  room,
+  roomId,
   onDelete,
   onForward,
   deleting,
   deleteError,
   canDelete,
 }: MessageSelectionBarProps) {
-  const { selected, clear } = useMessageSelection(room.roomId);
+  const { selected, clear } = useMessageSelection(roomId);
   const [promptOpen, setPromptOpen] = useState(false);
 
   const count = selected.length;

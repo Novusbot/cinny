@@ -1,7 +1,20 @@
-import { MatrixClient, MatrixEvent, Room, RoomEvent, RoomEventHandlerMap, EventType, RelationType } from 'matrix-js-sdk';
-import { useEffect, useState, useCallback } from 'react';
-import { MessageEvent } from '../../types/matrix/room';
-import { mxcUrlToHttp } from '../utils/matrix';
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
+import { useCallback, useEffect, useState } from 'react';
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { useClient } from './useClient';
+import { useMediaAuthentication } from './useMediaAuthentication';
+import { mxcToHttp } from '../../client/mxcToHttp';
+import { roomMemberContentAvatarUrl, roomMemberContentDisplayname } from '../utils/room';
+import { getMxIdLocalPart } from '../utils/matrix';
+import { getJoinRoomMemberId } from '../../client/storage/collections';
 
 export interface LastMessageInfo {
   senderPrefix: string | null;
@@ -10,204 +23,115 @@ export interface LastMessageInfo {
   timestamp: Date | null;
 }
 
-/**
- * Hook to get the last message info from a room's timeline
- * Returns { senderPrefix, senderAvatarUrl, text } formatted Telegram-style
- */
 export const useRoomLastMessage = (
-  room: Room,
-  isDirect: boolean | undefined,
-  myUserId: string | null,
-  mx: MatrixClient,
-  useAuthentication: boolean
+  roomId: string,
+  isDirect?: boolean
 ): LastMessageInfo | undefined => {
-  const [lastMessage, setLastMessage] = useState<LastMessageInfo>();
+  const ct = useClient();
+  const useAuthentication = useMediaAuthentication();
+  const { userId: myUserId, baseUrl } = ct.session;
 
-  // Helper to extract text from a target event (handling encryption)
-  const getTargetEventText = useCallback((targetEvent: MatrixEvent | null): string => {
-    if (!targetEvent) return '""message""';
+  const [lastMessage, setLastMessage] = useState<LastMessageInfo | undefined>();
 
-    const content = targetEvent.getContent();
-    const clearContent = typeof targetEvent.getClearContent === 'function'
-      ? targetEvent.getClearContent()
-      : null;
-    const body = clearContent?.body || content?.body;
+  const extractMessageInfo = useCallback(
+    async (event: MessageEventWithoutRoomId | undefined): Promise<LastMessageInfo | undefined> => {
+      if (!event) return undefined;
 
-    if (!body) return '""message""';
+      const { type } = event;
+      let body: string | undefined;
 
-    // Sanitize: replace newlines with spaces
-    return body.replace(/\n/g, ' ');
-  }, []);
-
-  const getTextFromEvent = useCallback((evt: MatrixEvent): string | undefined => {
-    const content = evt.getContent();
-    const msgType = content.msgtype;
-    const type = evt.getType();
-
-    // Try to get decrypted content first
-    const clearContent = typeof evt.getClearContent === 'function' ? evt.getClearContent() : null;
-    const body = clearContent?.body || content?.body;
-
-    // Handle reactions
-    if (type === MessageEvent.Reaction) {
-      const relation = content['m.relates_to'];
-
-      if (relation && relation.rel_type === 'm.annotation') {
-        const emoji = relation.key;
-        const targetEventId = relation.event_id;
-
-        // Get sender name for the reaction
-        const senderId = evt.getSender();
-        const isMe = myUserId ? senderId === myUserId : false;
-        const verb = isMe ? 'отреагировали' : 'отреагировал(а)';
-
-        // Try to find the original event in room cache
-        let targetText = 'сообщение';
-        if (room && targetEventId) {
-          const targetEvent = room.findEventById(targetEventId);
-          if (targetEvent) {
-            // Use the helper to extract text from the target event
-            const originalText = getTargetEventText(targetEvent);
-            // Trim if too long
-            targetText = originalText.length > 50
-              ? `${originalText.substring(0, 50)}...`
-              : originalText;
-          }
+      if (type === 'm.room.encrypted') {
+        const decrypted = ct.decryption.getDecryptedMessageEvent(roomId, event);
+        if (decrypted && 'content' in decrypted && (decrypted.content as any)?.body) {
+          body = (decrypted.content as any).body;
+        } else {
+          body = '🔒 Зашифрованное сообщение';
         }
+      } else {
+        const content = event.content as any;
+        const msgtype = content?.msgtype;
 
-        return `${verb} ${emoji} на ${targetText}`;
-      }
-      return 'Отреагировал(а) на сообщение';
-    }
-
-    if (!body) return undefined;
-
-    // Handle different message types
-    if (msgType === 'm.text' || msgType === 'm.emote' || msgType === 'm.notice') {
-      return body;
-    } else if (evt.getType() === MessageEvent.RoomMessageEncrypted) {
-      // If we have body from decrypted content, use it; otherwise show encrypted placeholder
-      if (clearContent?.body) {
-        return body;
-      }
-      return '🔒 Зашифрованное сообщение';
-    } else if (msgType === 'm.image') {
-      return '📷 Image';
-    } else if (msgType === 'm.video') {
-      return '🎥 Video';
-    } else if (msgType === 'm.audio') {
-      return '🎵 Audio';
-    } else if (msgType === 'm.file') {
-      return '📎 File';
-    } else if (msgType === 'm.location') {
-      return '📍 Location';
-    } else {
-      return body;
-    }
-  }, [myUserId, room, getTargetEventText]);
-
-  const getLastMessageInfo = useCallback((): LastMessageInfo | undefined => {
-    // Получаем закэшированные события — сначала из live timeline, фоллбэк на сырой timeline
-    const liveEvents = room.getLiveTimeline().getEvents();
-    const events = liveEvents.length > 0 ? liveEvents : (room as any).timeline || liveEvents;
-
-    // Determine if this is a direct/DM chat with fallback
-    // A room is considered DM if explicitly flagged OR if it has exactly 2 members
-    const joinedCount = room.getJoinedMemberCount();
-    const effectiveIsDirect = isDirect === true || joinedCount === 2;
-
-    // Идем с конца массива в поисках первого нормального сообщения
-    for (let i = events.length - 1; i >= 0; i -= 1) {
-      const evt = events[i];
-      if (!evt || typeof evt.getType !== 'function') continue;
-
-      const type = evt.getType();
-
-      // Пропускаем всё кроме реальных сообщений
-      if (
-        type !== MessageEvent.RoomMessage &&
-        type !== MessageEvent.RoomMessageEncrypted &&
-        type !== 'm.sticker' &&
-        type !== MessageEvent.Reaction
-      ) {
-        continue;
+        if (msgtype === 'm.image') {
+          body = '📷 Фото';
+        } else if (msgtype === 'm.video') {
+          body = '🎥 Видео';
+        } else if (msgtype === 'm.audio') {
+          body = '🎵 Аудио';
+        } else if (msgtype === 'm.file') {
+          body = '📎 Файл';
+        } else if (msgtype === 'm.location') {
+          body = '📍 Геолокация';
+        } else if (type === 'm.sticker') {
+          body = 'Стикер';
+        } else if (content?.body) {
+          body = content.body;
+        }
       }
 
-      const text = getTextFromEvent(evt);
+      if (!body) return undefined;
 
-      if (!text) continue;
+      const senderId = event.sender;
+      const isMe = senderId === myUserId;
 
-      // Check if message is from current user
-      const senderId = evt.getSender();
-      const isMe = myUserId ? senderId === myUserId : false;
-
-      // Get sender name with improved fallback logic
-      // First try event sender, then room member, finally fall back to raw ID
-      let senderName = evt.sender?.name;
-
-      // If name is missing or equals the raw ID, try to get it from room state
-      if (!senderName || senderName === senderId) {
-        const member = room?.getMember(senderId);
-        senderName = member?.name || senderId;
-      }
-
-      // Get sender avatar URL
-      let senderAvatarUrl: string | null = null;
-      const senderMxc = evt.sender?.getMxcAvatarUrl?.();
-      if (senderMxc) {
-        senderAvatarUrl = mxcUrlToHttp(mx, senderMxc, useAuthentication, 24, 24, 'crop');
-      }
-
-      // Determine sender prefix with strict if/else-if/else chain
       let senderPrefix: string | null = null;
+      let senderAvatarUrl: string | null = null;
 
       if (isMe) {
-        // My own message - always show "Вы: "
         senderPrefix = 'Вы: ';
-      } else if (effectiveIsDirect) {
-        // Direct/private chat, not my message - NO prefix
+      } else if (isDirect) {
         senderPrefix = null;
       } else {
-        // Group/channel, not my message - show sender name
-        senderPrefix = senderName || null;
+        // Group chat - look up sender name & avatar
+        let member = ct.memberCache.getMember(roomId, senderId);
+        if (!member) {
+          member = await ct.storage.joinRoomMember.read.get(getJoinRoomMemberId(roomId, senderId));
+        }
+
+        const name = member?.event.content
+          ? roomMemberContentDisplayname(member.event.content)
+          : undefined;
+        senderPrefix = name?.trim() || getMxIdLocalPart(senderId) || senderId;
+
+        const avatarMxc = member?.event.content
+          ? roomMemberContentAvatarUrl(member.event.content)
+          : undefined;
+        if (avatarMxc) {
+          senderAvatarUrl = mxcToHttp(baseUrl, avatarMxc, useAuthentication).thumbnail({
+            width: 32,
+            height: 32,
+          });
+        }
       }
 
       return {
         senderPrefix,
         senderAvatarUrl,
-        text,
-        timestamp: evt.getDate(),
+        text: body.replace(/\n/g, ' '),
+        timestamp: event.origin_server_ts ? new Date(event.origin_server_ts) : null,
       };
-    }
-
-    return undefined;
-  }, [room, isDirect, myUserId, mx, useAuthentication, getTextFromEvent, getTargetEventText]);
+    },
+    [baseUrl, ct, myUserId, roomId, isDirect, useAuthentication]
+  );
 
   useEffect(() => {
+    let active = true;
 
-    const handleTimelineEvent: RoomEventHandlerMap[RoomEvent.Timeline] = () => {
-      setLastMessage(getLastMessageInfo());
-    };
-
-    // Listen for decryption events to update last message when encrypted content is decrypted
-    const handleDecrypted = (evt: MatrixEvent) => {
-      if (evt.getRoomId() === room.roomId) {
-        setLastMessage(getLastMessageInfo());
+    const update = async () => {
+      const event = ct.roomToLatestEvent.read.get(roomId);
+      const info = await extractMessageInfo(event);
+      if (active) {
+        setLastMessage(info);
       }
     };
 
-    mx.on('Event.decrypted', handleDecrypted);
+    update();
 
-    // Set initial value
-    setLastMessage(getLastMessageInfo());
-
-    // Listen for new timeline events
-    room.on(RoomEvent.Timeline, handleTimelineEvent);
+    const unsubscribe = ct.roomToLatestEvent.subscribe(update);
     return () => {
-      room.removeListener(RoomEvent.Timeline, handleTimelineEvent);
-      mx.removeListener('Event.decrypted', handleDecrypted);
+      active = false;
+      unsubscribe();
     };
-  }, [room, isDirect, myUserId, mx, useAuthentication, getLastMessageInfo]);
+  }, [ct, roomId, extractMessageInfo]);
 
   return lastMessage;
 };

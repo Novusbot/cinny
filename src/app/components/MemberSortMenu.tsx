@@ -1,16 +1,29 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import FocusTrap from 'focus-trap-react';
 import React from 'react';
 import { config, Menu, MenuItem, Text } from 'folds';
 import { stopPropagation } from '../utils/keyboard';
-import { useMemberSortMenu } from '../hooks/useMemberSort';
+import { MemberSortItem, useMemberSortMenu } from '../hooks/useMemberSort';
+
+const dummyGetName = () => '';
 
 type MemberSortMenuProps = {
   requestClose: () => void;
   selected: number;
   onSelect: (index: number) => void;
+  items?: MemberSortItem[];
 };
-export function MemberSortMenu({ selected, onSelect, requestClose }: MemberSortMenuProps) {
-  const memberSortMenu = useMemberSortMenu();
+export function MemberSortMenu({ selected, onSelect, requestClose, items }: MemberSortMenuProps) {
+  const defaultItems = useMemberSortMenu(dummyGetName);
+  const memberSortMenu = items ?? defaultItems;
 
   return (
     <FocusTrap

@@ -1,16 +1,21 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import { useAtomValue } from 'jotai';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { mDirectAtom } from '../../../state/mDirectList';
 import { allRoomsAtom } from '../../../state/room-list/roomList';
 import { useRooms } from '../../../state/hooks/roomList';
+import { useClient } from '../../../hooks/useClient';
 
-/**
- * Returns all rooms (including rooms belonging to Spaces) for the Home tab.
- * Only Direct Messages (m.direct) are excluded so they don't duplicate in the Home view.
- */
 export const useHomeRooms = () => {
-  const mx = useMatrixClient();
+  const ct = useClient();
   const mDirects = useAtomValue(mDirectAtom);
-  const rooms = useRooms(mx, allRoomsAtom, mDirects);
+  const rooms = useRooms(ct, allRoomsAtom, mDirects);
   return rooms;
 };

@@ -1,3 +1,12 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import React from 'react';
 import { Box, Text, IconButton, Icon, Icons, Scroll, Button, config, toRem } from 'folds';
 import { Page, PageContent, PageHeader } from '../../../components/page';
@@ -5,14 +14,19 @@ import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
 import { SettingTile } from '../../../components/setting-tile';
 import CinnyTLogo from '../../../../../public/res/png/cinnyt-logo.png';
-import { clearCacheAndReload } from '../../../../client/initMatrix';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
+import { clearNavToActivePathStore } from '../../../state/navToActivePath';
+import { useClient } from '../../../hooks/useClient';
 
 type AboutProps = {
   requestClose: () => void;
 };
 export function About({ requestClose }: AboutProps) {
-  const mx = useMatrixClient();
+  const ct = useClient();
+
+  const handleClearCache = () => {
+    clearNavToActivePathStore(ct.session.userId);
+    ct.clearCacheAndReload();
+  };
 
   return (
     <Page>
@@ -46,12 +60,15 @@ export function About({ requestClose }: AboutProps) {
                   <Box direction="Column" gap="100">
                     <Box gap="100" alignItems="End">
                       <Text size="H3">CinnyT</Text>
-                      <Text size="T200">v4.12.8</Text>
+                      <Text size="T200">v5.0.1</Text>
                     </Box>
                     <Text>Yet another matrix client.</Text>
                     <Text size="T300">
-                      Fork of <a href="https://cinny.in" target="_blank" rel="noreferrer noopener">Cinny</a> by
-                      Sergey Pikalov, Telegram{' '}
+                      Fork of{' '}
+                      <a href="https://cinny.in" target="_blank" rel="noreferrer noopener">
+                        Cinny
+                      </a>{' '}
+                      by Sergey Pikalov, Telegram{' '}
                       <a href="https://t.me/sfpikalov" target="_blank" rel="noreferrer noopener">
                         @sfpikalov
                       </a>
@@ -96,14 +113,33 @@ export function About({ requestClose }: AboutProps) {
                   direction="Column"
                   gap="400"
                 >
-                  <Box as="ul" direction="Column" gap="200" style={{ margin: 0, paddingLeft: config.space.S400 }}>
-                    <li><Text size="T300">Треды: ответы скрыты из ленты, кнопка «N replies»</Text></li>
-                    <li><Text size="T300">Пересылка сообщений в другие чаты</Text></li>
-                    <li><Text size="T300">Вставка ссылок по Cmd+K</Text></li>
-                    <li><Text size="T300">Превью сообщений в стиле Telegram</Text></li>
-                    <li><Text size="T300">Мультивыбор сообщений: удаление и пересылка пачкой</Text></li>
-                    <li><Text size="T300">Навигация свайпами и ESC (модалки → треды → комната)</Text></li>
-                    <li><Text size="T300">Единая лента: лички и группы вместе</Text></li>
+                  <Box
+                    as="ul"
+                    direction="Column"
+                    gap="200"
+                    style={{ margin: 0, paddingLeft: config.space.S400 }}
+                  >
+                    <li>
+                      <Text size="T300">Треды: ответы скрыты из ленты, кнопка «N replies»</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Пересылка сообщений в другие чаты</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Вставка ссылок по Cmd+K</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Превью сообщений в стиле Telegram</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Мультивыбор сообщений: удаление и пересылка пачкой</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Навигация свайпами и ESC (модалки → треды → комната)</Text>
+                    </li>
+                    <li>
+                      <Text size="T300">Единая лента: лички и группы вместе</Text>
+                    </li>
                   </Box>
                 </SequenceCard>
               </Box>
@@ -120,7 +156,7 @@ export function About({ requestClose }: AboutProps) {
                     description="Clear all your locally stored data and reload from server."
                     after={
                       <Button
-                        onClick={() => clearCacheAndReload(mx)}
+                        onClick={handleClearCache}
                         variant="Secondary"
                         fill="Soft"
                         size="300"
@@ -169,35 +205,6 @@ export function About({ requestClose }: AboutProps) {
                       paddingLeft: config.space.S400,
                     }}
                   >
-                    <li>
-                      <Text size="T300">
-                        The{' '}
-                        <a
-                          href="https://github.com/matrix-org/matrix-js-sdk"
-                          rel="noreferrer noopener"
-                          target="_blank"
-                        >
-                          matrix-js-sdk
-                        </a>{' '}
-                        is ©{' '}
-                        <a
-                          href="https://matrix.org/foundation"
-                          rel="noreferrer noopener"
-                          target="_blank"
-                        >
-                          The Matrix.org Foundation C.I.C
-                        </a>{' '}
-                        used under the terms of{' '}
-                        <a
-                          href="http://www.apache.org/licenses/LICENSE-2.0"
-                          rel="noreferrer noopener"
-                          target="_blank"
-                        >
-                          Apache 2.0
-                        </a>
-                        .
-                      </Text>
-                    </li>
                     <li>
                       <Text size="T300">
                         The{' '}

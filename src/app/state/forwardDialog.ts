@@ -1,8 +1,8 @@
 import { atom } from 'jotai';
-import { MatrixEvent } from 'matrix-js-sdk';
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 
 export type ForwardDialogState = {
-  eventsToForward: MatrixEvent[];
+  eventsToForward: MessageEventWithoutRoomId[];
   roomId: string;
 };
 

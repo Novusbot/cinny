@@ -1,8 +1,15 @@
-import React, { useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAtomValue } from 'jotai';
-import { isKeyHotkey } from 'is-hotkey';
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
+import React, { useRef } from 'react';
 import { Box, Icon, Icons, Text, Scroll, IconButton } from 'folds';
+import { useAtomValue } from 'jotai';
 import { Page, PageContent, PageContentCenter, PageHeader } from '../../../components/page';
 import { MessageSearch } from '../../../features/message-search';
 import { useSpace } from '../../../hooks/useSpace';
@@ -10,46 +17,22 @@ import { useRecursiveChildRoomScopeFactory, useSpaceChildren } from '../../../st
 import { allRoomsAtom } from '../../../state/room-list/roomList';
 import { mDirectAtom } from '../../../state/mDirectList';
 import { roomToParentsAtom } from '../../../state/room/roomToParents';
-import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { ScreenSize, useScreenSizeContext } from '../../../hooks/useScreenSize';
 import { BackRouteHandler } from '../../../components/BackRouteHandler';
-import { useKeyDown } from '../../../hooks/useKeyDown';
-import { useMacNavigation } from '../../../hooks/useMacNavigation';
-import { hasOpenDialogsAtom } from '../../../state/navigationStack';
+import { useClient } from '../../../hooks/useClient';
 
 export function SpaceSearch() {
-  const mx = useMatrixClient();
+  const ct = useClient();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const space = useSpace();
+  const spaceId = useSpace();
   const screenSize = useScreenSizeContext();
-  const navigate = useNavigate();
-  const hasOpenDialogs = useAtomValue(hasOpenDialogsAtom);
 
   const mDirects = useAtomValue(mDirectAtom);
   const roomToParents = useAtomValue(roomToParentsAtom);
   const rooms = useSpaceChildren(
     allRoomsAtom,
-    space.roomId,
-    useRecursiveChildRoomScopeFactory(mx, mDirects, roomToParents)
-  );
-
-  const goBack = useCallback(() => {
-    navigate(-1);
-    return true;
-  }, [navigate]);
-  useMacNavigation(goBack);
-
-  useKeyDown(
-    window,
-    useCallback(
-      (evt) => {
-        if (isKeyHotkey('escape', evt)) {
-          if (hasOpenDialogs) return;
-          goBack();
-        }
-      },
-      [hasOpenDialogs, goBack]
-    )
+    spaceId,
+    useRecursiveChildRoomScopeFactory(ct, mDirects, roomToParents)
   );
 
   return (
@@ -81,7 +64,11 @@ export function SpaceSearch() {
           <PageContent>
             <PageContentCenter>
               <MessageSearch
-                defaultRoomsFilterName={space.name}
+                defaultRoomsFilterName={
+                  ct.roomToName.read.get(spaceId) ??
+                  ct.roomToAlias.read.get(spaceId) ??
+                  'Unknown Space'
+                }
                 allowGlobal
                 rooms={rooms}
                 scrollRef={scrollRef}

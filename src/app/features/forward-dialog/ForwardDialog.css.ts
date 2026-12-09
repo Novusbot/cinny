@@ -40,6 +40,7 @@ export const ForwardDialogPreview = style({
 export const ForwardDialogInput = style({
   width: '100%',
 });
+
 /**
  * Превью ограничено двумя строками: длинный текст не должен растягивать
  * диалог — полный текст всё равно уедет вместе с сообщением.

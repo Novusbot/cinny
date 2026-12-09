@@ -1,3 +1,12 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import React, {
   KeyboardEventHandler,
   RefObject,
@@ -7,34 +16,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom } from 'jotai';
 import { isKeyHotkey } from 'is-hotkey';
-import { EventType, IContent, MsgType, RelationType, Room } from 'matrix-js-sdk';
 import { ReactEditor } from 'slate-react';
-import { Transforms, Editor, Range, Node } from 'slate';
-import {
-  Box,
-  Dialog,
-  Icon,
-  IconButton,
-  Icons,
-  Line,
-  Overlay,
-  OverlayBackdrop,
-  OverlayCenter,
-  PopOut,
-  Scroll,
-  Text,
-  config,
-  toRem,
-} from 'folds';
+import { Editor } from 'slate';
+import { Box, Checkbox, Icon, IconButton, Icons, Line, PopOut, Scroll, Text, config } from 'folds';
 
-import { useMatrixClient } from '../../hooks/useMatrixClient';
 import {
   CustomEditor,
   Toolbar,
-  toMatrixCustomHTML,
-  toPlainText,
   AUTOCOMPLETE_PREFIXES,
   AutocompletePrefix,
   AutocompleteQuery,
@@ -47,33 +37,15 @@ import {
   createEmoticonElement,
   moveCursor,
   resetEditorHistory,
-  customHtmlEqualsPlainText,
-  trimCustomHtml,
   isEmptyEditor,
-  getBeginCommand,
-  trimCommand,
-  getMentions,
 } from '../../components/editor';
 import { EmojiBoard, EmojiBoardTab } from '../../components/emoji-board';
 import { UseStateProvider } from '../../components/UseStateProvider';
-import {
-  TUploadContent,
-  encryptFile,
-  getImageInfo,
-  getMxIdLocalPart,
-  mxcUrlToHttp,
-} from '../../utils/matrix';
 import { useTypingStatusUpdater } from '../../hooks/useTypingStatusUpdater';
-import { useFilePicker } from '../../hooks/useFilePicker';
-import { useFilePasteHandler } from '../../hooks/useFilePasteHandler';
-import { useFileDropZone } from '../../hooks/useFileDrop';
 import {
-  TUploadItem,
-  TUploadMetadata,
-  roomIdToMsgDraftAtomFamily,
-  roomIdToReplyDraftAtomFamily,
-  roomIdToUploadItemsAtomFamily,
-  roomUploadAtomFamily,
+  composerToDraftAtom,
+  getComposerId,
+  composerToReplyDraftAtom,
 } from '../../state/room/roomInputDrafts';
 import { UploadCardRenderer } from '../../components/upload-card';
 import {
@@ -82,80 +54,67 @@ import {
   UploadBoardHeader,
   UploadBoardImperativeHandlers,
 } from '../../components/upload-board';
-import {
-  Upload,
-  UploadStatus,
-  UploadSuccess,
-  createUploadFamilyObserverAtom,
-} from '../../state/upload';
-import { getImageUrlBlob, loadImageElement } from '../../utils/dom';
-import { safeFile } from '../../utils/mimeTypes';
-import { fulfilledPromiseSettledResult } from '../../utils/common';
 import { useSetting } from '../../state/hooks/settings';
-import { settingsAtom } from '../../state/settings';
-import { useActiveThread } from '../../state/hooks/activeThread';
-import {
-  getAudioMsgContent,
-  getFileMsgContent,
-  getImageMsgContent,
-  getVideoMsgContent,
-} from './msgContent';
-import { getMemberDisplayName, getMentionContent, trimReplyFromBody } from '../../utils/room';
+import { useOpenInsertLinkDialog } from '../../state/hooks/insertLinkDialog';
 import { CommandAutocomplete } from './CommandAutocomplete';
-import { Command, SHRUG, TABLEFLIP, UNFLIP, useCommands } from '../../hooks/useCommands';
+import { useCommands } from '../../hooks/useCommands';
 import { mobileOrTablet } from '../../utils/user-agent';
 import { useElementSizeObserver } from '../../hooks/useElementSizeObserver';
-import { ReplyLayout, ThreadIndicator } from '../../components/message';
-import { roomToParentsAtom } from '../../state/room/roomToParents';
-import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 import { useImagePackRooms } from '../../hooks/useImagePackRooms';
 import { usePowerLevelsContext } from '../../hooks/usePowerLevels';
 import colorMXID from '../../../util/colorMXID';
-import { useIsDirectRoom } from '../../hooks/useRoom';
+import { useIsDirectRoom, useRoom } from '../../hooks/useRoom';
 import { useAccessiblePowerTagColors, useGetMemberPowerTag } from '../../hooks/useMemberPowerTag';
 import { useRoomCreators } from '../../hooks/useRoomCreators';
 import { useTheme } from '../../hooks/useTheme';
 import { useRoomCreatorsTag } from '../../hooks/useRoomCreatorsTag';
-import { usePowerLevelTags } from '../../hooks/usePowerLevelTags';
+import { usePowerLevelTagsContext } from '../../hooks/usePowerLevelTags';
 import { useComposingCheck } from '../../hooks/useComposingCheck';
-import { useOpenInsertLinkDialog } from '../../state/hooks/insertLinkDialog';
-
-// Import Tauri clipboard manager for desktop app
-import { readText as readTauriClipboard } from '@tauri-apps/plugin-clipboard-manager';
-
-// Helper to detect if running in Tauri environment
-const isTauri = () => '__TAURI_INTERNALS__' in window;
+import {
+  useSendMessage,
+  useSendStickerMessage,
+  useSendUploadMessage,
+} from './hooks/useSendMessage';
+import { useRoomMembersAPI } from '../../hooks/useRoomMembers';
+import { FileDropDialog } from './FileDropDialog';
+import { useUploadItemPicker } from './hooks/useUploadItemPicker';
+import { useUploadItems } from './hooks/useUploadItems';
+import { useUploadsAtom } from './hooks/useUploadsAtom';
+import { useObservableValue } from '../../hooks/useObservableValue';
+import { useClient } from '../../hooks/useClient';
 
 interface RoomInputProps {
   editor: Editor;
   fileDropContainerRef: RefObject<HTMLElement>;
-  roomId: string;
-  room: Room;
+  threadId?: string;
 }
 export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
-  ({ editor, fileDropContainerRef, roomId, room }, ref) => {
-    const mx = useMatrixClient();
-    const useAuthentication = useMediaAuthentication();
-    const openInsertLinkDialog = useOpenInsertLinkDialog();
-    const [enterForNewline] = useSetting(settingsAtom, 'enterForNewline');
-    const [isMarkdown] = useSetting(settingsAtom, 'isMarkdown');
-    const [hideActivity] = useSetting(settingsAtom, 'hideActivity');
-    const [legacyUsernameColor] = useSetting(settingsAtom, 'legacyUsernameColor');
-    const direct = useIsDirectRoom();
-    const commands = useCommands(mx, room);
-    const activeThread = useActiveThread();
-    const emojiBtnRef = useRef<HTMLButtonElement>(null);
-    const roomToParents = useAtomValue(roomToParentsAtom);
-    const powerLevels = usePowerLevelsContext();
-    const creators = useRoomCreators(room);
+  ({ editor, fileDropContainerRef, threadId }, ref) => {
+    const ct = useClient();
+    const roomId = useRoom();
+    const encryptedRooms = useObservableValue(ct.encryptedRooms);
 
-    const [msgDraft, setMsgDraft] = useAtom(roomIdToMsgDraftAtomFamily(roomId));
-    const [replyDraft, setReplyDraft] = useAtom(roomIdToReplyDraftAtomFamily(roomId));
+    const [enterForNewline] = useSetting('enterForNewline');
+    const [hideActivity] = useSetting('hideActivity');
+    const [legacyUsernameColor] = useSetting('legacyUsernameColor');
+    const [ping, setPing] = useState(true);
+
+    const direct = useIsDirectRoom();
+    const commands = useCommands();
+    const emojiBtnRef = useRef<HTMLButtonElement>(null);
+    const powerLevels = usePowerLevelsContext();
+    const creators = useRoomCreators(roomId);
+    const memberAPI = useRoomMembersAPI();
+    const openInsertLinkDialog = useOpenInsertLinkDialog();
+
+    const composerId = getComposerId(roomId, threadId);
+    const [draft, setDraft] = useAtom(composerToDraftAtom(composerId));
+    const [replyDraft, setReplyDraft] = useAtom(composerToReplyDraftAtom(composerId));
     const replyUserID = replyDraft?.userId;
 
-    const powerLevelTags = usePowerLevelTags(room, powerLevels);
+    const powerLevelTags = usePowerLevelTagsContext();
     const creatorsTag = useRoomCreatorsTag();
-    const getMemberPowerTag = useGetMemberPowerTag(room, creators, powerLevels);
+    const getMemberPowerTag = useGetMemberPowerTag(creators, powerLevels);
     const theme = useTheme();
     const accessibleTagColors = useAccessiblePowerTagColors(
       theme.kind,
@@ -171,284 +130,105 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
       legacyUsernameColor || direct ? colorMXID(replyUserID ?? '') : replyPowerColor;
 
     const [uploadBoard, setUploadBoard] = useState(true);
-    const [selectedFiles, setSelectedFiles] = useAtom(roomIdToUploadItemsAtomFamily(roomId));
-    const uploadFamilyObserverAtom = createUploadFamilyObserverAtom(
-      roomUploadAtomFamily,
-      selectedFiles.map((f) => f.file)
+    const { uploadItems, addUploadItems, removeUploadItem, updateUploadMetadata, dropUploads } =
+      useUploadItems(threadId);
+    useEffect(() => setUploadBoard(true), [uploadItems]); // open upload board so items start uploading in UploadCard
+    const { pickFile, handlePaste, dropZoneVisible } = useUploadItemPicker(
+      fileDropContainerRef,
+      addUploadItems
     );
+
+    const uploadsAtom = useUploadsAtom(uploadItems);
     const uploadBoardHandlers = useRef<UploadBoardImperativeHandlers>();
 
-    const imagePackRooms: Room[] = useImagePackRooms(roomId, roomToParents);
+    const imagePackRooms: string[] = useImagePackRooms(roomId);
 
-    const [toolbar, setToolbar] = useSetting(settingsAtom, 'editorToolbar');
+    const [toolbar, setToolbar] = useSetting(threadId ? 'threadEditorToolbar' : 'editorToolbar');
     const [autocompleteQuery, setAutocompleteQuery] =
       useState<AutocompleteQuery<AutocompletePrefix>>();
 
-    const sendTypingStatus = useTypingStatusUpdater(mx, roomId);
+    const sendTypingStatus = useTypingStatusUpdater(roomId);
 
-    const handleFiles = useCallback(
-      async (files: File[]) => {
-        setUploadBoard(true);
-        const safeFiles = files.map(safeFile);
-        const fileItems: TUploadItem[] = [];
-
-        if (room.hasEncryptionStateEvent()) {
-          const encryptFiles = fulfilledPromiseSettledResult(
-            await Promise.allSettled(safeFiles.map((f) => encryptFile(f)))
-          );
-          encryptFiles.forEach((ef) =>
-            fileItems.push({
-              ...ef,
-              metadata: {
-                markedAsSpoiler: false,
-              },
-            })
-          );
-        } else {
-          safeFiles.forEach((f) =>
-            fileItems.push({
-              file: f,
-              originalFile: f,
-              encInfo: undefined,
-              metadata: {
-                markedAsSpoiler: false,
-              },
-            })
-          );
-        }
-        setSelectedFiles({
-          type: 'PUT',
-          item: fileItems,
-        });
-      },
-      [setSelectedFiles, room]
+    const [hideStickerBtn, setHideStickerBtn] = useState(
+      threadId || document.body.clientWidth < 500
     );
-    const pickFile = useFilePicker(handleFiles, true);
-    const handlePaste = useFilePasteHandler(handleFiles);
-    const dropZoneVisible = useFileDropZone(fileDropContainerRef, handleFiles);
-    const [hideStickerBtn, setHideStickerBtn] = useState(document.body.clientWidth < 500);
 
     const isComposing = useComposingCheck();
 
+    const sendMessage = useSendMessage(editor, commands, threadId);
+    const sendSticker = useSendStickerMessage(threadId);
+    const sendUploads = useSendUploadMessage(dropUploads, threadId);
+
     useElementSizeObserver(
       useCallback(() => fileDropContainerRef.current, [fileDropContainerRef]),
-      useCallback((width) => setHideStickerBtn(width < 500), [])
+      useCallback((width) => setHideStickerBtn(threadId || width < 500), [threadId])
     );
-
-    useEffect(() => {
-      Transforms.insertFragment(editor, msgDraft);
-    }, [editor, msgDraft]);
 
     useEffect(
       () => () => {
         if (!isEmptyEditor(editor)) {
           const parsedDraft = JSON.parse(JSON.stringify(editor.children));
-          setMsgDraft(parsedDraft);
+          setDraft(parsedDraft);
         } else {
-          setMsgDraft([]);
+          setDraft(undefined);
         }
         resetEditor(editor);
         resetEditorHistory(editor);
       },
-      [roomId, editor, setMsgDraft]
+      [roomId, editor, setDraft]
     );
-
-    const handleFileMetadata = useCallback(
-      (fileItem: TUploadItem, metadata: TUploadMetadata) => {
-        setSelectedFiles({
-          type: 'REPLACE',
-          item: fileItem,
-          replacement: { ...fileItem, metadata },
-        });
-      },
-      [setSelectedFiles]
-    );
-
-    const handleRemoveUpload = useCallback(
-      (upload: TUploadContent | TUploadContent[]) => {
-        const uploads = Array.isArray(upload) ? upload : [upload];
-        setSelectedFiles({
-          type: 'DELETE',
-          item: selectedFiles.filter((f) => uploads.find((u) => u === f.file)),
-        });
-        uploads.forEach((u) => roomUploadAtomFamily.remove(u));
-      },
-      [setSelectedFiles, selectedFiles]
-    );
-
-    const handleCancelUpload = (uploads: Upload[]) => {
-      uploads.forEach((upload) => {
-        if (upload.status === UploadStatus.Loading) {
-          mx.cancelUpload(upload.promise);
-        }
-      });
-      handleRemoveUpload(uploads.map((upload) => upload.file));
-    };
-
-    const handleSendUpload = async (uploads: UploadSuccess[]) => {
-      // Determine the thread ID for proper local echo routing
-      const threadId = replyDraft?.relation?.rel_type === RelationType.Thread
-        ? replyDraft.relation.event_id
-        : activeThread;
-
-      const contentsPromises = uploads.map(async (upload) => {
-        const fileItem = selectedFiles.find((f) => f.file === upload.file);
-        if (!fileItem) throw new Error('Broken upload');
-
-        let content: IContent;
-        if (fileItem.file.type.startsWith('image')) {
-          content = await getImageMsgContent(mx, fileItem, upload.mxc);
-        } else if (fileItem.file.type.startsWith('video')) {
-          content = await getVideoMsgContent(mx, fileItem, upload.mxc);
-        } else if (fileItem.file.type.startsWith('audio')) {
-          content = await getAudioMsgContent(fileItem, upload.mxc);
-        } else {
-          content = getFileMsgContent(fileItem, upload.mxc);
-        }
-
-        // Add reply or thread relation if applicable
-        if (replyDraft) {
-          content['m.relates_to'] = {
-            'm.in_reply_to': {
-              event_id: replyDraft.eventId,
-            },
-          };
-          // If replying within a thread, upgrade to a full thread relation
-          if (replyDraft.relation?.rel_type === RelationType.Thread) {
-            content['m.relates_to'].event_id = replyDraft.relation.event_id;
-            content['m.relates_to'].rel_type = RelationType.Thread;
-            content['m.relates_to'].is_falling_back = false;
-          }
-        } else if (activeThread) {
-          // Automatically add thread relation when viewing a thread
-          content['m.relates_to'] = {
-            rel_type: RelationType.Thread,
-            event_id: activeThread,
-            is_falling_back: true,
-          };
-        }
-
-        return content;
-      });
-      handleCancelUpload(uploads);
-      const contents = fulfilledPromiseSettledResult(await Promise.allSettled(contentsPromises));
-
-      // Send each file message with proper thread context for local echo
-      contents.forEach((content) => {
-        if (threadId) {
-          // Pass threadId to sendMessage for proper local echo routing
-          mx.sendMessage(roomId, threadId, content as any);
-        } else {
-          mx.sendMessage(roomId, content as any);
-        }
-      });
-    };
 
     const submit = useCallback(() => {
       uploadBoardHandlers.current?.handleSend();
 
-      const commandName = getBeginCommand(editor);
-      let plainText = toPlainText(editor.children, isMarkdown).trim();
-      let customHtml = trimCustomHtml(
-        toMatrixCustomHTML(editor.children, {
-          allowTextFormatting: true,
-          allowBlockMarkdown: isMarkdown,
-          allowInlineMarkdown: isMarkdown,
-        })
+      sendMessage(
+        replyDraft
+          ? {
+              userId: replyDraft.userId,
+              eventId: replyDraft.eventId,
+              ping,
+            }
+          : undefined
       );
-      let msgType = MsgType.Text;
 
-      if (commandName) {
-        plainText = trimCommand(commandName, plainText);
-        customHtml = trimCommand(commandName, customHtml);
-      }
-      if (commandName === Command.Me) {
-        msgType = MsgType.Emote;
-      } else if (commandName === Command.Notice) {
-        msgType = MsgType.Notice;
-      } else if (commandName === Command.Shrug) {
-        plainText = `${SHRUG} ${plainText}`;
-        customHtml = `${SHRUG} ${customHtml}`;
-      } else if (commandName === Command.TableFlip) {
-        plainText = `${TABLEFLIP} ${plainText}`;
-        customHtml = `${TABLEFLIP} ${customHtml}`;
-      } else if (commandName === Command.UnFlip) {
-        plainText = `${UNFLIP} ${plainText}`;
-        customHtml = `${UNFLIP} ${customHtml}`;
-      } else if (commandName) {
-        const commandContent = commands[commandName as Command];
-        if (commandContent) {
-          commandContent.exe(plainText);
-        }
-        resetEditor(editor);
-        resetEditorHistory(editor);
-        sendTypingStatus(false);
-        return;
-      }
-
-      if (plainText === '') return;
-
-      const body = plainText;
-      const formattedBody = customHtml;
-      const mentionData = getMentions(mx, roomId, editor);
-
-      const content: IContent = {
-        msgtype: msgType,
-        body,
-      };
-
-      if (replyDraft && replyDraft.userId !== mx.getUserId()) {
-        mentionData.users.add(replyDraft.userId);
-      }
-
-      const mMentions = getMentionContent(Array.from(mentionData.users), mentionData.room);
-      content['m.mentions'] = mMentions;
-
-      if (replyDraft || !customHtmlEqualsPlainText(formattedBody, body)) {
-        content.format = 'org.matrix.custom.html';
-        content.formatted_body = formattedBody;
-      }
-      
-      // Determine the thread ID for proper local echo routing
-      const threadId = replyDraft?.relation?.rel_type === RelationType.Thread
-        ? replyDraft.relation.event_id
-        : activeThread;
-      
-      if (replyDraft) {
-        content['m.relates_to'] = {
-          'm.in_reply_to': {
-            event_id: replyDraft.eventId,
-          },
-        };
-        if (replyDraft.relation?.rel_type === RelationType.Thread) {
-          content['m.relates_to'].event_id = replyDraft.relation.event_id;
-          content['m.relates_to'].rel_type = RelationType.Thread;
-          content['m.relates_to'].is_falling_back = false;
-        }
-      } else if (activeThread) {
-        // Automatically add thread relation when viewing a thread
-        content['m.relates_to'] = {
-          rel_type: RelationType.Thread,
-          event_id: activeThread,
-          is_falling_back: true,
-        };
-      }
-
-      // Send with proper thread context for local echo
-      if (threadId) {
-        mx.sendMessage(roomId, threadId, content as any);
-      } else {
-        mx.sendMessage(roomId, content as any);
-      }
-      
       resetEditor(editor);
       resetEditorHistory(editor);
       setReplyDraft(undefined);
       sendTypingStatus(false);
-    }, [mx, roomId, editor, replyDraft, sendTypingStatus, setReplyDraft, isMarkdown, commands, activeThread]);
+    }, [editor, replyDraft, ping, sendTypingStatus, setReplyDraft, sendMessage]);
 
     const handleKeyDown: KeyboardEventHandler = useCallback(
       (evt) => {
+        if (isKeyHotkey('mod+k', evt)) {
+          evt.preventDefault();
+          evt.stopPropagation();
+          const selectedText = editor.selection ? Editor.string(editor, editor.selection) : '';
+          const readClipboard = async (): Promise<string> => {
+            try {
+              if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+                return (await navigator.clipboard.readText()) ?? '';
+              }
+            } catch {
+              // Ignore clipboard read failure
+            }
+            return '';
+          };
+
+          readClipboard().then((clipText) => {
+            const trimmedClip = clipText.trim();
+            const isUrl = /^https?:\/\//i.test(trimmedClip);
+            openInsertLinkDialog({
+              initialText: selectedText,
+              initialUrl: isUrl ? trimmedClip : '',
+              onInsert: (text, url) => {
+                ReactEditor.focus(editor);
+                const linkText = text.trim() || url;
+                Editor.insertText(editor, `[${linkText}](${url})`);
+              },
+            });
+          });
+          return;
+        }
         if (
           (isKeyHotkey('mod+enter', evt) || (!enterForNewline && isKeyHotkey('enter', evt))) &&
           !isComposing(evt)
@@ -462,68 +242,23 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
             setAutocompleteQuery(undefined);
             return;
           }
-          setReplyDraft(undefined);
-        }
-        // Handle Cmd+K / Ctrl+K for inserting links
-        if (isKeyHotkey('mod+k', evt)) {
-          evt.preventDefault();
-
-          // Get the current selection from the Slate editor
-          const { selection } = editor;
-          let selectedText = '';
-
-          if (selection && !Range.isCollapsed(selection)) {
-            // Use Editor.string() to correctly extract selected text across multiple nodes
-            selectedText = Editor.string(editor, selection);
+          if (replyDraft) {
+            setReplyDraft(undefined);
+            return;
           }
-          
-          // Read clipboard using Tauri API in desktop app or Web API in browser
-          const readClipboard = async (): Promise<string> => {
-            try {
-              if (isTauri()) {
-                // Use Tauri native clipboard plugin
-                return await readTauriClipboard() || '';
-              } else {
-                // Use Web API for browser version
-                return await navigator.clipboard.readText() || '';
-              }
-            } catch (err) {
-              console.warn('Failed to read clipboard:', err);
-              return '';
-            }
-          };
-          
-          readClipboard().then((clipboardText) => {
-            const isUrl = /^https?:\/\//.test(clipboardText.trim());
-            const defaultUrl = isUrl ? clipboardText.trim() : '';
-            
-            // Open the insert link dialog
-            openInsertLinkDialog({
-              initialText: selectedText,
-              initialUrl: defaultUrl,
-              onInsert: (text, url) => {
-                // If no text is provided, use the URL as the display text
-                const displayText = text || url;
-                const markdownLink = `[${displayText}](${url})`;
-                
-                // Insert the markdown link into the editor
-                if (selection && !Range.isCollapsed(selection)) {
-                  // Replace the selected text with the markdown link
-                  Transforms.delete(editor);
-                  Transforms.insertText(editor, markdownLink);
-                } else {
-                  // Insert at cursor if no selection
-                  Transforms.insertText(editor, markdownLink);
-                }
-                
-                // Focus the editor
-                ReactEditor.focus(editor);
-              }
-            });
-          });
+          ReactEditor.blur(editor);
         }
       },
-      [submit, setReplyDraft, enterForNewline, autocompleteQuery, isComposing, editor, openInsertLinkDialog]
+      [
+        editor,
+        submit,
+        replyDraft,
+        setReplyDraft,
+        enterForNewline,
+        autocompleteQuery,
+        isComposing,
+        openInsertLinkDialog,
+      ]
     );
 
     const handleKeyUp: KeyboardEventHandler = useCallback(
@@ -556,41 +291,26 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
       moveCursor(editor);
     };
 
-    const handleStickerSelect = async (mxc: string, shortcode: string, label: string) => {
-      const stickerUrl = mxcUrlToHttp(mx, mxc, useAuthentication);
-      if (!stickerUrl) return;
-
-      const info = await getImageInfo(
-        await loadImageElement(stickerUrl),
-        await getImageUrlBlob(stickerUrl)
-      );
-
-      mx.sendEvent(roomId, EventType.Sticker, {
-        body: label,
-        url: mxc,
-        info,
-      });
-    };
-
     return (
       <div ref={ref}>
-        {selectedFiles.length > 0 && (
+        {uploadItems.length > 0 && (
           <UploadBoard
             header={
               <UploadBoardHeader
                 open={uploadBoard}
                 onToggle={() => setUploadBoard(!uploadBoard)}
-                uploadFamilyObserverAtom={uploadFamilyObserverAtom}
-                onSend={handleSendUpload}
+                uploadItems={uploadItems}
+                uploadsAtom={uploadsAtom}
+                onSend={sendUploads}
                 imperativeHandlerRef={uploadBoardHandlers}
-                onCancel={handleCancelUpload}
+                onCancel={dropUploads}
               />
             }
           >
             {uploadBoard && (
               <Scroll size="300" hideTrack visibility="Hover">
                 <UploadBoardContent>
-                  {Array.from(selectedFiles)
+                  {Array.from(uploadItems)
                     .reverse()
                     .map((fileItem, index) => (
                       <UploadCardRenderer
@@ -598,8 +318,8 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                         key={index}
                         isEncrypted={!!fileItem.encInfo}
                         fileItem={fileItem}
-                        setMetadata={handleFileMetadata}
-                        onRemove={handleRemoveUpload}
+                        setMetadata={updateUploadMetadata}
+                        onRemove={removeUploadItem}
                       />
                     ))}
                 </UploadBoardContent>
@@ -607,29 +327,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
             )}
           </UploadBoard>
         )}
-        <Overlay
-          open={dropZoneVisible}
-          backdrop={<OverlayBackdrop />}
-          style={{ pointerEvents: 'none' }}
-        >
-          <OverlayCenter>
-            <Dialog variant="Primary">
-              <Box
-                direction="Column"
-                justifyContent="Center"
-                alignItems="Center"
-                gap="500"
-                style={{ padding: toRem(60) }}
-              >
-                <Icon size="600" src={Icons.File} />
-                <Text size="H4" align="Center">
-                  {`Drop Files in "${room?.name || 'Room'}"`}
-                </Text>
-                <Text align="Center">Drag and drop files here or click for selection dialog</Text>
-              </Box>
-            </Dialog>
-          </OverlayCenter>
-        </Overlay>
+        <FileDropDialog visible={dropZoneVisible} />
         {autocompleteQuery?.prefix === AutocompletePrefix.RoomMention && (
           <RoomMentionAutocomplete
             roomId={roomId}
@@ -640,7 +338,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
         )}
         {autocompleteQuery?.prefix === AutocompletePrefix.UserMention && (
           <UserMentionAutocomplete
-            room={room}
+            roomId={roomId}
             editor={editor}
             query={autocompleteQuery}
             requestClose={handleCloseAutocomplete}
@@ -656,16 +354,18 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
         )}
         {autocompleteQuery?.prefix === AutocompletePrefix.Command && (
           <CommandAutocomplete
-            room={room}
+            commands={commands}
             editor={editor}
             query={autocompleteQuery}
             requestClose={handleCloseAutocomplete}
           />
         )}
         <CustomEditor
-          editableName="RoomInput"
           editor={editor}
-          placeholder="Send a message..."
+          initialValue={draft}
+          placeholder={
+            encryptedRooms.has(roomId) ? 'Send an encrypted message...' : 'Send a message...'
+          }
           onKeyDown={handleKeyDown}
           onKeyUp={handleKeyUp}
           onPaste={handlePaste}
@@ -685,24 +385,24 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                   >
                     <Icon src={Icons.Cross} size="50" />
                   </IconButton>
-                  <Box direction="Row" gap="200" alignItems="Center">
-                    {replyDraft.relation?.rel_type === RelationType.Thread && <ThreadIndicator />}
-                    <ReplyLayout
-                      userColor={replyUsernameColor}
-                      username={
-                        <Text size="T300" truncate>
-                          <b>
-                            {getMemberDisplayName(room, replyDraft.userId) ??
-                              getMxIdLocalPart(replyDraft.userId) ??
-                              replyDraft.userId}
-                          </b>
-                        </Text>
-                      }
-                    >
-                      <Text size="T300" truncate>
-                        {trimReplyFromBody(replyDraft.body)}
-                      </Text>
-                    </ReplyLayout>
+                  <Box grow="Yes" direction="Row" gap="200" alignItems="Center">
+                    <Text size="T300" truncate>
+                      Reply{' '}
+                      <strong style={{ color: replyUsernameColor }}>
+                        @{memberAPI.getName(replyDraft.userId)}
+                      </strong>
+                    </Text>
+                  </Box>
+                  <Box alignItems="Center" shrink="No" gap="100">
+                    <Text as="label" size="T200">
+                      Ping:
+                    </Text>
+                    <Checkbox
+                      checked={ping}
+                      onClick={() => setPing(!ping)}
+                      variant="Success"
+                      size="100"
+                    />
                   </Box>
                 </Box>
               </div>
@@ -748,7 +448,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                         returnFocusOnDeactivate={false}
                         onEmojiSelect={handleEmoticonSelect}
                         onCustomEmojiSelect={handleEmoticonSelect}
-                        onStickerSelect={handleStickerSelect}
+                        onStickerSelect={sendSticker}
                         requestClose={() => {
                           setEmojiBoardTab((t) => {
                             if (t) {

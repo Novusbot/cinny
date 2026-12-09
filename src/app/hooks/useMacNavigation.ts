@@ -1,3 +1,12 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAtomValue } from 'jotai';
@@ -8,10 +17,7 @@ const SWIPE_DEBOUNCE_MS = 1000;
 const SWIPE_DELTA_X_THRESHOLD = -40;
 const SWIPE_DELTA_Y_THRESHOLD = 10;
 
-export const useMacNavigation = (
-  onSwipeRight?: () => boolean,
-  navigateBack?: () => void
-) => {
+export const useMacNavigation = (onSwipeRight?: () => boolean, navigateBack?: () => void) => {
   const navigate = useNavigate();
   const swipeDebounceRef = useRef<number | null>(null);
   const hasOpenDialogs = useAtomValue(hasOpenDialogsAtom);

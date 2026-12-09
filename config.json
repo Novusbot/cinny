@@ -9,20 +9,23 @@
       "#community:matrix.org",
       "#space:unredacted.org",
       "#librewolf-community:matrix.org",
-      "#stickers-and-emojis:fairydust.space",
-      "#videogames:zirco.dev",
-      "#science-space:matrix.org",
-      "#libregaming-games:tchncs.de",
+      "#fedoraspace:matrix.org",
+      "#gnome-space:matrix.org",
+      "#twim:matrix.org",
+      "#kde-community:matrix.org",
       "#mathematics-on:matrix.org"
     ],
     "rooms": [
       "#tuwunel:grin.hu",
+      "#cinny:matrix.org",
+      "#cinny-announcement:matrix.org",
+      "#cinny-offtopic:matrix.org",
+      "#tuwunel:woof.gay",
       "#free-software-movement:matrix.org",
       "#gentoo:matrix.org"
     ],
     "servers": ["activematrixrooms.com", "matrixrooms.info", "matrix.org", "mozilla.org", "unredacted.org"]
   },
-
   "hashRouter": {
     "enabled": true,
     "basename": "/"

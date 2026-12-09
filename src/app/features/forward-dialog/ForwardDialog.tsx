@@ -3,6 +3,7 @@ import React, {
   KeyboardEventHandler,
   MouseEventHandler,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,7 +22,6 @@ import {
   Icons,
   Input,
   Modal,
-  toRem,
   Scroll,
   Avatar,
   Spinner,
@@ -30,24 +30,33 @@ import {
 } from 'folds';
 import FocusTrap from 'focus-trap-react';
 import { isKeyHotkey } from 'is-hotkey';
-import { IContent, MatrixEvent, RoomMember } from 'matrix-js-sdk';
-import { useMatrixClient } from '../../hooks/useMatrixClient';
+import { useAtomValue } from 'jotai';
+import { useClient } from '../../hooks/useClient';
 import { useCloseForwardDialog } from '../../state/hooks/forwardDialog';
 import { stopPropagation } from '../../utils/keyboard';
+import { useDialogStack } from '../../hooks/useDialogStack';
 import { useRooms, useDirects } from '../../state/hooks/roomList';
 import { allRoomsAtom } from '../../state/room-list/roomList';
 import { mDirectAtom } from '../../state/mDirectList';
-import { getRoomAvatarUrl, getDirectRoomAvatarUrl } from '../../utils/room';
-import { nameInitials } from '../../utils/common';
+import { useGetRoomAvatar } from '../../hooks/storage/useGetRoomAvatar';
+import { useGetRoomName } from '../../hooks/storage/useGetRoomName';
+import { useRoomHeroes } from '../../hooks/storage/useRoomHeros';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 import { RoomAvatar } from '../../components/room-avatar';
 import { useAsyncSearch, UseAsyncSearchOptions } from '../../hooks/useAsyncSearch';
-import { useAtomValue } from 'jotai';
-import { getMxIdLocalPart, rateLimitedActions } from '../../utils/matrix';
+import { getMxIdLocalPart } from '../../utils/matrix';
+import { mxcToHttp } from '../../../client/mxcToHttp';
+import { nameInitials } from '../../utils/common';
 import { buildForwardHeader } from './forwardHeader';
 import { ForwardDialogState } from '../../state/forwardDialog';
 import { highlightText, makeHighlightRegex } from '../../plugins/react-custom-html-parser';
 import { pluralMessages } from '../../utils/i18n';
+import { LocalMessage } from '../../../client/room/local-event';
+import { MessageEvent } from '../../../types/matrix/room';
+import { getViaServers } from '../../plugins/via-servers';
+import { ensureEncryptionSession } from '../../hooks/useEnsureRoomEncryptionSession';
+import { useRoomCreators } from '../../hooks/useRoomCreators';
+import { useRoomsPowerLevels } from '../../hooks/usePowerLevels';
 import * as css from './ForwardDialog.css';
 
 const SEARCH_OPTIONS: UseAsyncSearchOptions = {
@@ -65,10 +74,16 @@ type ForwardDialogProps = {
 };
 
 export function ForwardDialog({ state }: ForwardDialogProps) {
-  const mx = useMatrixClient();
+  const ct = useClient();
   const closeDialog = useCloseForwardDialog();
   const inputRef = useRef<HTMLInputElement>(null);
   const useAuthentication = useMediaAuthentication();
+  const { mount, unmount } = useDialogStack();
+
+  useEffect(() => {
+    mount();
+    return () => unmount();
+  }, [mount, unmount]);
 
   // События к пересылке (одно или несколько) и признак пакетной пересылки
   const events = state.eventsToForward;
@@ -76,33 +91,33 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
 
   // Get rooms
   const mDirects = useAtomValue(mDirectAtom);
-  const allRooms = useRooms(mx, allRoomsAtom, mDirects);
-  const directs = useDirects(mx, allRoomsAtom, mDirects);
+  const allRooms = useRooms(ct, allRoomsAtom, mDirects);
+  const directs = useDirects(ct, allRoomsAtom, mDirects);
 
   // Combine and filter out current room
   const targetRooms = useMemo(() => {
     return [...new Set([...allRooms, ...directs])].filter((id) => id !== state.roomId);
   }, [allRooms, directs, state.roomId]);
 
-  // Search setup
-  const getRoomName = useCallback(
+  const getRoomHeroes = useRoomHeroes();
+  const getRoomName = useGetRoomName(getRoomHeroes);
+  const getRoomAvatar = useGetRoomAvatar(getRoomHeroes);
+
+  const creators = useRoomCreators(state.roomId);
+  const sourceRoomArr = useMemo(() => [state.roomId], [state.roomId]);
+  const roomsPowerLevels = useRoomsPowerLevels(sourceRoomArr);
+  const powerLevels = roomsPowerLevels.get(state.roomId);
+  const viaServers = creators && powerLevels ? getViaServers(creators, powerLevels) : undefined;
+
+  const getRoomSearchName = useCallback(
     (roomId: string) => {
-      const room = mx.getRoom(roomId);
-      const name = room?.name || roomId;
-      // For DMs, also search by username
-      if (mDirects.has(roomId)) {
-        const otherMember = room
-          ?.getJoinedMembers()
-          .find((m: RoomMember) => m.userId !== mx.getUserId());
-        const username = otherMember ? getMxIdLocalPart(otherMember.userId) || '' : '';
-        return [name, username].filter(Boolean);
-      }
+      const name = getRoomName(roomId) || roomId;
       return name;
     },
-    [mx, mDirects]
+    [getRoomName]
   );
 
-  const [result, search, resetSearch] = useAsyncSearch(targetRooms, getRoomName, SEARCH_OPTIONS);
+  const [result, search, resetSearch] = useAsyncSearch(targetRooms, getRoomSearchName, SEARCH_OPTIONS);
   const query = result?.query ?? '';
   const roomsToRender = useMemo(() => {
     if (result) return result.items;
@@ -112,11 +127,11 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
       const aDirect = mDirects.has(a) ? 0 : 1;
       const bDirect = mDirects.has(b) ? 0 : 1;
       if (aDirect !== bDirect) return aDirect - bDirect;
-      const aName = mx.getRoom(a)?.name ?? '';
-      const bName = mx.getRoom(b)?.name ?? '';
+      const aName = getRoomName(a) ?? '';
+      const bName = getRoomName(b) ?? '';
       return aName.localeCompare(bName, 'ru');
     });
-  }, [result, targetRooms, mDirects, mx]);
+  }, [result, targetRooms, mDirects, getRoomName]);
 
   const highlightRegex = useMemo(
     () => (query ? makeHighlightRegex(query.split(' ')) : undefined),
@@ -156,74 +171,58 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
     }
   };
 
-  // Построение контента одного события для пересылки в другую комнату
-  const buildForwardedContent = useCallback(
-    (event: MatrixEvent) => {
-      // Get content - try multiple sources
-      let content: IContent | null = null;
+  // Preview state
+  const [previewText, setPreviewText] = useState('');
+  const [previewSender, setPreviewSender] = useState('');
 
-      // Try getClearContent first (for decrypted events)
-      if (typeof event.getClearContent === 'function') {
-        content = event.getClearContent();
+  useEffect(() => {
+    const firstEvent = events[0];
+    if (!firstEvent) return;
+
+    const memberContent = ct.memberCache.getMember(state.roomId, firstEvent.sender)?.event
+      .content as { displayname?: string } | undefined;
+    const sender = memberContent?.displayname || getMxIdLocalPart(firstEvent.sender) || firstEvent.sender;
+    setPreviewSender(sender);
+
+    ct.decryption
+      .tryDecryptEvent(state.roomId, firstEvent)
+      .then((decrypted) => {
+        const content = decrypted.content as { body?: string };
+        setPreviewText(content?.body || '[Сообщение]');
+      })
+      .catch(() => {
+        const content = firstEvent.content as { body?: string };
+        setPreviewText(content?.body || '[Сообщение]');
+      });
+  }, [events, state.roomId, ct]);
+
+  const sendSingleMessage = useCallback(
+    async (targetRoomId: string, content: Record<string, unknown>) => {
+      const timeline = ct.roomToTimeline.read.get(targetRoomId);
+      if (!timeline) {
+        throw new Error(`Таймлайн для комнаты ${targetRoomId} не найден`);
       }
 
-      // Fallback to getContent
-      if (!content || Object.keys(content).length === 0) {
-        content = event.getContent();
+      const localMessage = new LocalMessage(targetRoomId, MessageEvent.RoomMessage, content);
+      let wireMessage = localMessage.clone();
+
+      if (ct.encryptedRooms.read.has(targetRoomId)) {
+        await ensureEncryptionSession(ct, targetRoomId);
+        const encStr = await ct.machine.roomEncryption.encryptMessageEvent(
+          targetRoomId,
+          MessageEvent.RoomMessage,
+          content
+        );
+        wireMessage = new LocalMessage(
+          targetRoomId,
+          MessageEvent.RoomMessageEncrypted,
+          JSON.parse(encStr)
+        );
       }
 
-      // Fallback to raw event.event.content
-      if (!content || Object.keys(content).length === 0) {
-        content = event.event?.content;
-      }
-
-      if (!content || Object.keys(content).length === 0) {
-        throw new Error('No content found in event. Event might not be decrypted yet.');
-      }
-
-      // Deep copy to avoid mutating original
-      const forwardedContent: IContent = JSON.parse(JSON.stringify(content));
-
-      // Remove relations (reply, thread, etc.) - message should be standalone in new room
-      delete forwardedContent['m.relates_to'];
-
-      // Add "Forwarded from..." header for text messages
-      if (
-        forwardedContent.msgtype === 'm.text' ||
-        forwardedContent.msgtype === 'm.notice' ||
-        forwardedContent.msgtype === 'm.emote'
-      ) {
-        const originalRoomId = event.getRoomId();
-        const originalRoom = mx.getRoom(originalRoomId);
-
-        // Личка определяется так же, как в сайдбаре (useRoomLastMessage.ts):
-        // помечена в m.direct ИЛИ в комнате ровно два участника.
-        const isDirectRoom =
-          mDirects.has(originalRoomId) || (originalRoom?.getJoinedMemberCount() ?? 0) === 2;
-
-        const { text: forwardText, html: forwardHtml } = buildForwardHeader({
-          room: originalRoom,
-          roomId: originalRoomId,
-          eventId: event.getId(),
-          senderId: event.getSender(),
-          senderName: event.sender?.name,
-          isDirectRoom,
-        });
-
-        const originalBody = forwardedContent.body || '';
-        const originalHtml = forwardedContent.formatted_body || originalBody;
-
-        // Rewrite body with forward header
-        forwardedContent.body = forwardText + originalBody;
-
-        // Enable HTML formatting
-        forwardedContent.format = 'org.matrix.custom.html';
-        forwardedContent.formatted_body = forwardHtml + originalHtml;
-      }
-
-      return forwardedContent;
+      await timeline.sendMessage(localMessage, wireMessage, ct.getTxnId());
     },
-    [mx, mDirects]
+    [ct]
   );
 
   // Actual forwarding logic
@@ -235,26 +234,63 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
         setSendError(undefined);
         setSendingRoomId(targetRoomId);
 
-        // rateLimitedActions глотает ошибки (это нужно Lobby/Invites/командам),
-        // поэтому успешность проверяем по числу непустых результатов.
-        const sent = await rateLimitedActions(
-          events,
-          async (event) => {
-            const content = buildForwardedContent(event);
-            await mx.sendMessage(targetRoomId, content);
-            return true;
-          },
-          3
-        );
+        let failedCount = 0;
 
-        const failed = sent.filter((ok) => !ok).length;
-        if (failed > 0) {
+        for (const event of events) {
+          try {
+            const decrypted = await ct.decryption.tryDecryptEvent(state.roomId, event);
+            const content = JSON.parse(JSON.stringify(decrypted.content || {})) as Record<
+              string,
+              unknown
+            >;
+            delete content['m.relates_to'];
+
+            if (
+              content.msgtype === 'm.text' ||
+              content.msgtype === 'm.notice' ||
+              content.msgtype === 'm.emote'
+            ) {
+              const originalRoomName = getRoomName(state.roomId);
+              const isDirectRoom = mDirects.has(state.roomId);
+              const memberContent = ct.memberCache.getMember(state.roomId, event.sender)?.event
+                .content as { displayname?: string } | undefined;
+              const senderName =
+                memberContent?.displayname ||
+                getMxIdLocalPart(event.sender) ||
+                event.sender;
+
+              const { text: forwardText, html: forwardHtml } = buildForwardHeader({
+                senderName,
+                originalRoomName,
+                isDirectRoom,
+                eventId: event.event_id,
+                roomId: state.roomId,
+                senderId: event.sender,
+                viaServers,
+              });
+
+              const originalBody = (content.body as string) || '';
+              const originalHtml = (content.formatted_body as string) || originalBody;
+
+              content.body = forwardText + originalBody;
+              content.format = 'org.matrix.custom.html';
+              content.formatted_body = forwardHtml + originalHtml;
+            }
+
+            await sendSingleMessage(targetRoomId, content);
+          } catch (err) {
+            console.error('[Forward] Failed to send event:', err);
+            failedCount += 1;
+          }
+        }
+
+        if (failedCount > 0) {
           setSendError(
-            failed === events.length
+            failedCount === events.length
               ? `${
                   isBatch ? 'Не удалось переслать сообщения' : 'Не удалось переслать сообщение'
                 }: проверьте доступ к чату`
-              : `Не удалось переслать ${failed} из ${events.length} — остальные отправлены`
+              : `Не удалось переслать ${failedCount} из ${events.length} — остальные отправлены`
           );
           return;
         }
@@ -262,17 +298,14 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
         // Send optional comment as a separate standard text message
         const trimmedComment = comment.trim();
         if (trimmedComment) {
-          await mx.sendMessage(targetRoomId, {
+          await sendSingleMessage(targetRoomId, {
             msgtype: 'm.text',
             body: trimmedComment,
           });
         }
 
-        // Close dialog on success
         closeDialog();
       } catch (error) {
-        // Ошибка показывается в диалоге: alert() терял контекст и не давал понять,
-        // в какую комнату не ушло.
         console.error('[Forward] Failed to forward message:', error);
         setSendError(
           `${isBatch ? 'Не удалось переслать сообщения' : 'Не удалось переслать сообщение'}: ${
@@ -283,26 +316,20 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
         setSendingRoomId(null);
       }
     },
-    [closeDialog, mx, events, isBatch, buildForwardedContent, sendingRoomId, comment]
+    [
+      sendingRoomId,
+      events,
+      ct,
+      state.roomId,
+      getRoomName,
+      mDirects,
+      viaServers,
+      sendSingleMessage,
+      comment,
+      closeDialog,
+      isBatch,
+    ]
   );
-
-  // Event preview (для пачки показываем первое сообщение)
-  const eventPreview = useMemo(() => {
-    const event = events[0];
-    if (!event) return { sender: '', text: '' };
-    const sender = event.sender?.name || event.getSender()?.split(':')[0] || 'Unknown';
-    let text = '';
-    try {
-      const content = event.getContent();
-      const clearContent =
-        typeof event.getClearContent === 'function' ? event.getClearContent() : null;
-      const body = clearContent?.body || content?.body || '';
-      text = body;
-    } catch {
-      text = '[Message]';
-    }
-    return { sender, text };
-  }, [events]);
 
   return (
     <Overlay open backdrop={<OverlayBackdrop />}>
@@ -323,8 +350,8 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
                 </Text>
                 <Text size="T200" priority="300" truncate>
                   {isBatch
-                    ? `${eventPreview.sender} · ${pluralMessages(events.length)}`
-                    : eventPreview.sender}
+                    ? `${previewSender} · ${pluralMessages(events.length)}`
+                    : previewSender}
                 </Text>
               </Box>
               <Box shrink="No">
@@ -335,10 +362,10 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
             </Header>
 
             {/* Preview */}
-            {eventPreview.text && (
+            {previewText && (
               <Box shrink="No" className={css.ForwardDialogPreview} direction="Column">
                 <Text as="span" size="T200" className={css.ForwardDialogPreviewText}>
-                  {eventPreview.text}
+                  {previewText}
                 </Text>
                 {isBatch && (
                   <Text as="span" size="T200" priority="300">
@@ -392,14 +419,13 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
                   </Box>
                 ) : (
                   roomsToRender.map((roomId) => {
-                    const room = mx.getRoom(roomId);
-                    if (!room) return null;
                     const isDirect = mDirects.has(roomId);
-                    const roomName = room.name || roomId;
+                    const roomName = getRoomName(roomId) || roomId;
+                    const avatarMxc = getRoomAvatar(roomId);
                     const isSending = sendingRoomId === roomId;
                     const isBlocked = sendingRoomId !== null && !isSending;
 
-                    const handleRowClick: MouseEventHandler<HTMLDivElement> = (evt) => {
+                    const handleRowClick: MouseEventHandler<HTMLDivElement> = () => {
                       if (isBlocked) return;
                       handleForward(roomId);
                     };
@@ -431,9 +457,13 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
                             <RoomAvatar
                               roomId={roomId}
                               src={
-                                isDirect
-                                  ? getDirectRoomAvatarUrl(mx, room, 96, useAuthentication)
-                                  : getRoomAvatarUrl(mx, room, 96, useAuthentication)
+                                avatarMxc
+                                  ? mxcToHttp(
+                                      ct.session.baseUrl,
+                                      avatarMxc,
+                                      useAuthentication
+                                    ).thumbnail({ width: 96, height: 96, method: 'crop' })
+                                  : undefined
                               }
                               alt={roomName}
                               renderFallback={() => (

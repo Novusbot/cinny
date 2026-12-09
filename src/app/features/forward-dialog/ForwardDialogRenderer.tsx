@@ -4,6 +4,8 @@ import { ForwardDialog } from './ForwardDialog';
 
 export function ForwardDialogRenderer() {
   const state = useForwardDialogState();
+
   if (!state) return null;
+
   return <ForwardDialog state={state} />;
 }

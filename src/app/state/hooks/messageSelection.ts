@@ -1,13 +1,13 @@
 import { useCallback } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { MatrixEvent } from 'matrix-js-sdk';
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 import { roomIdToMessageSelectionAtomFamily } from '../messageSelection';
 
 export type MessageSelection = {
-  selected: MatrixEvent[];
+  selected: MessageEventWithoutRoomId[];
   isActive: boolean;
   isSelected: (eventId: string | undefined) => boolean;
-  toggle: (mEvent: MatrixEvent) => void;
+  toggle: (event: MessageEventWithoutRoomId) => void;
   retain: (eventIds: string[]) => void;
   clear: () => void;
 };
@@ -24,30 +24,28 @@ export const useMessageSelection = (roomId: string): MessageSelection => {
 
   const isSelected = useCallback(
     (eventId: string | undefined) =>
-      eventId ? selected.some((evt) => evt.getId() === eventId) : false,
+      eventId ? selected.some((evt) => evt.event_id === eventId) : false,
     [selected]
   );
 
   const toggle = useCallback(
-    (mEvent: MatrixEvent) => {
-      const eventId = mEvent.getId();
+    (event: MessageEventWithoutRoomId) => {
+      const eventId = event.event_id;
       if (!eventId) return;
       setSelected((prev) => {
-        // Новый массив: мутировать атом на месте React не увидит.
-        if (prev.some((evt) => evt.getId() === eventId)) {
-          return prev.filter((evt) => evt.getId() !== eventId);
+        if (prev.some((evt) => evt.event_id === eventId)) {
+          return prev.filter((evt) => evt.event_id !== eventId);
         }
-        return [...prev, mEvent];
+        return [...prev, event];
       });
     },
     [setSelected]
   );
-  // Оставить выделенными только перечисленные события — нужно после частично
-  // неудачного удаления, где успешно удалённые снимаются автоматически.
+
   const retain = useCallback(
     (eventIds: string[]) => {
       const keep = new Set(eventIds);
-      setSelected((prev) => prev.filter((evt) => keep.has(evt.getId() ?? '')));
+      setSelected((prev) => prev.filter((evt) => keep.has(evt.event_id ?? '')));
     },
     [setSelected]
   );

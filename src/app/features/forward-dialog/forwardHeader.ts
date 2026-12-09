@@ -1,38 +1,19 @@
-import { Room } from 'matrix-js-sdk';
-import { getMxIdLocalPart } from '../../utils/matrix';
 import { getMatrixToRoomEvent, getMatrixToUser } from '../../plugins/matrix-to';
-import { getViaServers } from '../../plugins/via-servers';
 import { sanitizeText } from '../../utils/sanitize';
-import { getMemberDisplayName } from '../../utils/room';
 
 export type ForwardHeader = {
   text: string;
   html: string;
 };
 
-type ForwardHeaderOpts = {
-  room: Room | undefined;
-  roomId: string;
-  eventId: string;
-  senderId: string | undefined;
-  senderName: string | undefined;
+export type ForwardHeaderOpts = {
+  senderName: string;
+  originalRoomName?: string;
   isDirectRoom: boolean;
-};
-
-const getSenderName = (
-  room: Room | undefined,
-  senderId: string | undefined,
-  senderName: string | undefined
-): string => {
-  // 1) display name из state комнаты — самое точное ("Иван Петров")
-  if (room && senderId) {
-    const memberName = getMemberDisplayName(room, senderId);
-    if (memberName) return memberName;
-  }
-  // 2) имя, которое уже распознал SDK у загруженного события
-  if (senderName) return senderName;
-  // 3) localpart mxid, если имени нет нигде
-  return getMxIdLocalPart(senderId || '') || 'Unknown';
+  eventId: string;
+  roomId: string;
+  senderId?: string;
+  viaServers?: string[];
 };
 
 /**
@@ -43,16 +24,17 @@ const getSenderName = (
  * отправителя, а имя ведёт на его профиль, а не на приватную комнату.
  */
 export const buildForwardHeader = ({
-  room,
-  roomId,
-  eventId,
-  senderId,
   senderName,
+  originalRoomName,
   isDirectRoom,
+  eventId,
+  roomId,
+  senderId,
+  viaServers,
 }: ForwardHeaderOpts): ForwardHeader => {
-  const name = getSenderName(room, senderId, senderName);
+  const name = senderName || 'Unknown';
 
-  if (isDirectRoom || !room) {
+  if (isDirectRoom || !originalRoomName) {
     const senderLink = senderId
       ? `<a href="${getMatrixToUser(senderId)}">@${sanitizeText(name)}</a>`
       : `@${sanitizeText(name)}`;
@@ -63,8 +45,8 @@ export const buildForwardHeader = ({
     };
   }
 
-  const roomName = room.name || roomId;
-  const messageLink = getMatrixToRoomEvent(roomId, eventId, getViaServers(room));
+  const roomName = originalRoomName || roomId;
+  const messageLink = getMatrixToRoomEvent(roomId, eventId, viaServers);
 
   return {
     text: `Переслано от ${name} из ${roomName}\n`,

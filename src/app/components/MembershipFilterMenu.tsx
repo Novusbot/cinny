@@ -1,20 +1,34 @@
+/*
+Cinny Project
+Copyright 2021-present Ajay Bura
+SPDX-License-Identifier: AGPL-3.0-only
+https://cinny.in
+
+Please see LICENSE file in root of repository for full details.
+*/
+
 import FocusTrap from 'focus-trap-react';
 import React from 'react';
 import { config, Menu, MenuItem, Text } from 'folds';
 import { stopPropagation } from '../utils/keyboard';
-import { useMembershipFilterMenu } from '../hooks/useMemberFilter';
+import { MembershipFilterItem, useMembershipFilterMenu } from '../hooks/useMemberFilter';
+
+const dummyGetMembership = () => undefined;
 
 type MembershipFilterMenuProps = {
   requestClose: () => void;
   selected: number;
   onSelect: (index: number) => void;
+  items?: MembershipFilterItem[];
 };
 export function MembershipFilterMenu({
   selected,
   onSelect,
   requestClose,
+  items,
 }: MembershipFilterMenuProps) {
-  const membershipFilterMenu = useMembershipFilterMenu();
+  const defaultItems = useMembershipFilterMenu(dummyGetMembership);
+  const membershipFilterMenu = items ?? defaultItems;
 
   return (
     <FocusTrap
