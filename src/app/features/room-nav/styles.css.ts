@@ -89,24 +89,27 @@ export const MessagePreview = style({
   WebkitLineClamp: 2,
   WebkitBoxOrient: 'vertical',
   overflow: 'hidden',
-  fontSize: toRem(13),
-  lineHeight: 1.35,
+  fontSize: toRem(12.5),
+  fontWeight: config.fontWeight.W400,
+  lineHeight: 1.25,
+  marginTop: '2px',
   wordBreak: 'break-word',
 });
 
 export const PreviewText = style({
   color: '#8E8E93',
-  opacity: 0.7,
+  opacity: 0.75,
+  fontWeight: config.fontWeight.W400,
 });
 
 export const SenderPrefix = style({
   color: '#8E8E93',
-  fontWeight: config.fontWeight.W500,
+  fontWeight: config.fontWeight.W400,
 });
 
 export const SenderName = style({
   color: '#8E8E93',
-  fontWeight: config.fontWeight.W500,
+  fontWeight: config.fontWeight.W400,
 });
 
 export const SenderAvatar = style({
