@@ -68,6 +68,8 @@ import { isCallRoom } from '../../utils/room';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useRoomLastMessage, LastMessageInfo } from '../../hooks/useRoomLastMessage';
 import { useRoomMember } from '../../hooks/useRoomMember';
+import { useUserProfile } from '../../hooks/useUserProfile';
+import { getMxIdLocalPart } from '../../utils/matrix';
 import { formatLastMessageTime } from '../../utils/formatTime';
 import { useIsRoomPinned, useTogglePinRoom } from '../../state/hooks/pinnedRooms';
 import * as css from './styles.css';
@@ -288,10 +290,18 @@ function GroupSenderPrefix({ roomId, senderId }: { roomId: string; senderId: str
   const ct = useClient();
   const { baseUrl } = ct.session;
   const useAuthentication = useMediaAuthentication();
-  const { getName, getAvatar } = useRoomMember(roomId, senderId);
+  const { getName: getMemberName, getAvatar: getMemberAvatar } = useRoomMember(roomId, senderId);
+  const userProfile = useUserProfile(senderId);
 
-  const name = getName();
-  const avatarMxc = getAvatar();
+  const localPart = getMxIdLocalPart(senderId) || senderId;
+  const memberName = getMemberName();
+  const hasRealMemberName = Boolean(
+    memberName && memberName !== localPart && memberName !== senderId
+  );
+  const name =
+    (hasRealMemberName && memberName) || userProfile?.displayName?.trim() || memberName;
+
+  const avatarMxc = getMemberAvatar() ?? userProfile?.avatarUrl;
   const avatarUrl = avatarMxc
     ? mxcToHttp(baseUrl, avatarMxc, useAuthentication).thumbnail({
         width: 32,
