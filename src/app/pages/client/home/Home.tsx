@@ -83,6 +83,7 @@ import { roomToNotificationsAtom } from '../../../state/room/roomToNotifications
 import { useGetRoomAvatar } from '../../../hooks/storage/useGetRoomAvatar';
 import { unreadRoomsAtom } from '../../../state/room/roomToUnread';
 import { useRoomsUnread } from '../../../state/hooks/unread';
+import { usePinnedRooms } from '../../../state/hooks/pinnedRooms';
 import { useRoomsLatestEvent } from '../../../hooks/useRoomsLatestEvent';
 import { useMarkMultipleRoomsAsRead } from '../../../hooks/useMarkAsRead';
 
@@ -249,21 +250,29 @@ export function Home() {
   const searchSelected = useHomeSearchSelected();
   const noRoomToDisplay = rooms.length === 0 && directRooms.length === 0;
   const [closedCategories, setClosedCategories] = useAtom(useClosedNavCategoriesAtom());
+  const pinnedRooms = usePinnedRooms();
 
   const sortedDirects = useMemo(() => {
+    const activityComparator = factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent));
+    const comparator = (a: string, b: string) => {
+      const isPinnedA = pinnedRooms.has(a);
+      const isPinnedB = pinnedRooms.has(b);
+      if (isPinnedA && !isPinnedB) return -1;
+      if (!isPinnedA && isPinnedB) return 1;
+      return activityComparator(a, b);
+    };
+
     if (closedCategories.has(DM_CATEGORY_ID)) {
       return Array.from(directRooms)
         .filter((roomId) => {
-          if (roomId === selectedRoomId) return true;
+          if (roomId === selectedRoomId || pinnedRooms.has(roomId)) return true;
           const notification = roomToNotifications.get(roomId);
           const total = getRoomTotalNotifications(notification);
           return total.count > 0 || unreadRooms.has(roomId);
         })
-        .sort(factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent)));
+        .sort(comparator);
     }
-    return Array.from(directRooms).sort(
-      factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent))
-    );
+    return Array.from(directRooms).sort(comparator);
   }, [
     ct,
     directRooms,
@@ -272,25 +281,41 @@ export function Home() {
     unreadRooms,
     roomToLatestEvent,
     selectedRoomId,
+    pinnedRooms,
   ]);
 
   const sortedRooms = useMemo(() => {
+    const baseComparator = sortByActivity
+      ? factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent))
+      : factoryRoomIdByAtoZ(getRoomName);
+    const comparator = (a: string, b: string) => {
+      const isPinnedA = pinnedRooms.has(a);
+      const isPinnedB = pinnedRooms.has(b);
+      if (isPinnedA && !isPinnedB) return -1;
+      if (!isPinnedA && isPinnedB) return 1;
+      return baseComparator(a, b);
+    };
+
     if (closedCategories.has(DEFAULT_CATEGORY_ID)) {
+      const activityComparator = factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent));
+      const closedComparator = (a: string, b: string) => {
+        const isPinnedA = pinnedRooms.has(a);
+        const isPinnedB = pinnedRooms.has(b);
+        if (isPinnedA && !isPinnedB) return -1;
+        if (!isPinnedA && isPinnedB) return 1;
+        return activityComparator(a, b);
+      };
+
       return Array.from(rooms)
         .filter((roomId) => {
-          if (roomId === selectedRoomId) return true;
+          if (roomId === selectedRoomId || pinnedRooms.has(roomId)) return true;
           const notification = roomToNotifications.get(roomId);
           const total = getRoomTotalNotifications(notification);
           return total.count > 0 || unreadRooms.has(roomId);
         })
-        .sort(factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent)));
+        .sort(closedComparator);
     }
-    if (sortByActivity) {
-      return Array.from(rooms).sort(
-        factoryRoomIdByActivity(activityTsScope(ct, roomToLatestEvent))
-      );
-    }
-    return Array.from(rooms).sort(factoryRoomIdByAtoZ(getRoomName));
+    return Array.from(rooms).sort(comparator);
   }, [
     ct,
     getRoomName,
@@ -301,6 +326,7 @@ export function Home() {
     roomToLatestEvent,
     selectedRoomId,
     sortByActivity,
+    pinnedRooms,
   ]);
 
   const dmVirtualizer = useVirtualizer({
@@ -437,11 +463,14 @@ export function Home() {
                           roomId={roomId}
                           roomName={getRoomName(roomId) ?? 'Unknown'}
                           avatarUrl={getRoomAvatar(roomId)}
-                          showAvatar={true}
+                          showAvatar
                           selected={selected}
                           joinRule={roomToJoinRule.get(roomId)}
                           linkPath={getDirectRoomPath(ct.roomToAlias.read.get(roomId) ?? roomId)}
-                          notificationMode={getRoomNotificationMode(notificationPreferences, roomId)}
+                          notificationMode={getRoomNotificationMode(
+                            notificationPreferences,
+                            roomId
+                          )}
                           notifications={notifications}
                           unread={unreadRooms.has(roomId)}
                         />
@@ -499,7 +528,10 @@ export function Home() {
                           selected={selected}
                           joinRule={roomToJoinRule.get(roomId)}
                           linkPath={getHomeRoomPath(ct.roomToAlias.read.get(roomId) ?? roomId)}
-                          notificationMode={getRoomNotificationMode(notificationPreferences, roomId)}
+                          notificationMode={getRoomNotificationMode(
+                            notificationPreferences,
+                            roomId
+                          )}
                           notifications={notifications}
                           unread={unreadRooms.has(roomId)}
                         />

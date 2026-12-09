@@ -18,6 +18,8 @@ import { makeOpenedSidebarFolderAtom } from '../../state/openedSidebarFolder';
 import { OpenedSidebarFolderProvider } from '../../state/hooks/openedSidebarFolder';
 import { makeCallPreferencesAtom } from '../../state/callPreferences';
 import { CallPreferencesProvider } from '../../state/hooks/callPreferences';
+import { getPinnedRoomsAtom } from '../../state/pinnedRooms';
+import { PinnedRoomsProvider } from '../../state/hooks/pinnedRooms';
 import { makeSettingsAtom } from '../../state/settings';
 import { SettingsAtomProvider } from '../../state/hooks/settings';
 import { useSession } from '../../hooks/useSessions';
@@ -38,6 +40,8 @@ export function ClientInitStorageAtom({ children }: ClientInitStorageAtomProps) 
 
   const callPreferencesAtom = useMemo(() => makeCallPreferencesAtom(userId), [userId]);
 
+  const pinnedRoomsAtom = useMemo(() => getPinnedRoomsAtom(userId), [userId]);
+
   const settingsAtom = useMemo(() => makeSettingsAtom(userId), [userId]);
 
   return (
@@ -46,7 +50,9 @@ export function ClientInitStorageAtom({ children }: ClientInitStorageAtomProps) 
         <NavToActivePathProvider value={navToActivePathAtom}>
           <OpenedSidebarFolderProvider value={openedSidebarFolderAtom}>
             <CallPreferencesProvider value={callPreferencesAtom}>
-              <SettingsAtomProvider value={settingsAtom}>{children}</SettingsAtomProvider>
+              <PinnedRoomsProvider value={pinnedRoomsAtom}>
+                <SettingsAtomProvider value={settingsAtom}>{children}</SettingsAtomProvider>
+              </PinnedRoomsProvider>
             </CallPreferencesProvider>
           </OpenedSidebarFolderProvider>
         </NavToActivePathProvider>

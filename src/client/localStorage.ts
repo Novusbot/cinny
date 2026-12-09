@@ -12,6 +12,7 @@ import { clearClosedLobbyCategoriesStore } from '../app/state/closedLobbyCategor
 import { clearClosedNavCategoriesStore } from '../app/state/closedNavCategories';
 import { clearNavToActivePathStore } from '../app/state/navToActivePath';
 import { clearOpenedSidebarFolderStore } from '../app/state/openedSidebarFolder';
+import { clearPinnedRoomsStore } from '../app/state/pinnedRooms';
 import { clearSettingsStore } from '../app/state/settings';
 
 export const getLocalStorageItem = <T>(key: string, defaultValue: T): T => {
@@ -35,5 +36,6 @@ export const clearUserLocalStorage = (userId: string) => {
   clearNavToActivePathStore(userId);
   clearOpenedSidebarFolderStore(userId);
   clearCallPreferenceStore(userId);
+  clearPinnedRoomsStore(userId);
   clearSettingsStore(userId);
 };

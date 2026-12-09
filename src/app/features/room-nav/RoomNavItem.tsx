@@ -68,6 +68,7 @@ import { isCallRoom } from '../../utils/room';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useRoomLastMessage, LastMessageInfo } from '../../hooks/useRoomLastMessage';
 import { formatLastMessageTime } from '../../utils/formatTime';
+import { useIsRoomPinned, useTogglePinRoom } from '../../state/hooks/pinnedRooms';
 import * as css from './styles.css';
 
 type RoomNavItemMenuProps = {
@@ -90,12 +91,19 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
     const openRoomSettings = useOpenRoomSettings();
     const spaceId = useSpaceOptionally();
     const markAsRead = useMarkAsRead(roomId);
+    const isPinned = useIsRoomPinned(roomId);
+    const togglePin = useTogglePinRoom(roomId);
     const unreadOrNotification = (notifications && notifications.count > 0) || unread;
 
     const [invitePrompt, setInvitePrompt] = useState(false);
 
     const handleMarkAsRead = () => {
       markAsRead();
+      requestClose();
+    };
+
+    const handleTogglePin = () => {
+      togglePin();
       requestClose();
     };
 
@@ -136,6 +144,16 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
           >
             <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
               Mark as Read
+            </Text>
+          </MenuItem>
+          <MenuItem
+            onClick={handleTogglePin}
+            size="300"
+            after={<Icon size="100" src={Icons.Pin} filled={isPinned} />}
+            radii="300"
+          >
+            <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+              {isPinned ? 'Unpin' : 'Pin'}
             </Text>
           </MenuItem>
           <RoomNotificationModeSwitcher roomId={roomId} value={notificationMode}>
@@ -336,6 +354,7 @@ export function RoomNavItem({
 
   const optionsVisible = hover || !!menuAnchor;
   const unreadOrNotification = (notifications && notifications.count > 0) || unread;
+  const isPinned = useIsRoomPinned(roomId);
   const isDirectChat = isDirect || linkPath.startsWith('/direct/');
   const lastMessage = useRoomLastMessage(roomId, isDirectChat);
   const time = formatLastMessageTime(lastMessage?.timestamp);
@@ -437,14 +456,24 @@ export function RoomNavItem({
               )}
             </Avatar>
             <Box as="span" direction="Column" grow="Yes" style={{ minWidth: 0, gap: '2px' }}>
-              <Text
-                priority={unreadOrNotification ? '500' : '300'}
-                as="span"
-                size="Inherit"
-                truncate
-              >
-                {roomName}
-              </Text>
+              <Box as="span" alignItems="Center" gap="100" style={{ minWidth: 0 }}>
+                <Text
+                  priority={unreadOrNotification ? '500' : '300'}
+                  as="span"
+                  size="Inherit"
+                  truncate
+                >
+                  {roomName}
+                </Text>
+                {isPinned && (
+                  <Icon
+                    size="50"
+                    src={Icons.Pin}
+                    filled
+                    style={{ flexShrink: 0, opacity: config.opacity.P300 }}
+                  />
+                )}
+              </Box>
               {lastMessage && (
                 <span className={css.MessagePreview}>
                   <LastMessagePrefix lastMessage={lastMessage} />
