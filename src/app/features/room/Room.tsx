@@ -7,10 +7,11 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import React, { useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Box, Line } from 'folds';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useAtomValue } from 'jotai';
+import { isKeyHotkey } from 'is-hotkey';
 import { RoomView } from './RoomView';
 import { MembersDrawer } from './MembersDrawer';
 import { ScreenSize, useScreenSizeContext } from '../../hooks/useScreenSize';
@@ -40,6 +41,11 @@ import { isCallRoom } from '../../utils/room';
 import { CallChatView } from './CallChatView';
 import { CallView } from '../call/CallView';
 import { CanMessageProvider } from './hooks/useCanMessage';
+import { useKeyDown } from '../../hooks/useKeyDown';
+import { useMacNavigation } from '../../hooks/useMacNavigation';
+import { hasOpenDialogsAtom } from '../../state/navigationStack';
+import { getHomePath } from '../../pages/pathUtils';
+import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 
 export function Room() {
   const { eventId } = useParams();
@@ -72,6 +78,51 @@ export function Room() {
     callEmbed?.roomId === roomId ||
     isCallRoom(ct.roomToType.read.get(roomId)) ||
     callMembers.length > 0;
+
+  const navigate = useNavigate();
+  const hasOpenDialogs = useAtomValue(hasOpenDialogsAtom);
+  const markAsRead = useMarkAsRead(roomId);
+
+  const activeThreadRef = useRef(activeThread);
+  activeThreadRef.current = activeThread;
+
+  // macOS trackpad/mouse swipe navigation
+  useMacNavigation(
+    useCallback(() => {
+      // Priority 2: If thread is open, close it
+      if (activeThreadRef.current) {
+        timeline?.closeThread();
+        return true; // Consume the swipe
+      }
+      return false; // Allow navigation home
+    }, [timeline])
+  );
+
+  // Hierarchical ESC key handling
+  useKeyDown(
+    window,
+    useCallback(
+      (evt: KeyboardEvent) => {
+        if (isKeyHotkey('escape', evt)) {
+          // Priority 1: Modal dialogs
+          if (hasOpenDialogs) {
+            return;
+          }
+
+          // Priority 2: If thread is open, close it
+          if (activeThreadRef.current) {
+            timeline?.closeThread();
+            return;
+          }
+
+          // Priority 3: Otherwise, mark room as read and navigate home
+          markAsRead();
+          navigate(getHomePath(), { replace: false });
+        }
+      },
+      [hasOpenDialogs, timeline, markAsRead, navigate]
+    )
+  );
 
   return (
     <RoomMembersAPIProvider value={membersAPI}>
