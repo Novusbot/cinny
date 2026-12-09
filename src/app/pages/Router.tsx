@@ -67,6 +67,7 @@ import { Create } from './client/create';
 import { CreateSpaceModalRenderer } from '../features/create-space';
 import { SearchModalRenderer } from '../features/search';
 import { InsertLinkDialogRenderer } from '../features/insert-link-dialog';
+import { ForwardDialogRenderer } from '../features/forward-dialog';
 import { CallStatusRenderer } from '../features/call-status';
 import { CallEmbedProvider } from '../components/CallEmbedProvider';
 import { AccountSelector, ClientAccountSelector } from './AccountSelector';
@@ -107,6 +108,7 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
                     </CallEmbedProvider>
                     <SearchModalRenderer />
                     <InsertLinkDialogRenderer />
+                    <ForwardDialogRenderer />
                     <UserRoomProfileRenderer />
                     <CreateRoomModalRenderer />
                     <CreateSpaceModalRenderer />

@@ -12,6 +12,7 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   Header,
@@ -96,6 +97,9 @@ import { MemberChangeType, RoomMembersAPI } from '../../../hooks/useRoomMembers'
 import { useRoomCreators } from '../../../hooks/useRoomCreators';
 import { usePowerLevelsContext } from '../../../hooks/usePowerLevels';
 import { useCanMessage } from '../hooks/useCanMessage';
+import { useOpenForwardDialog } from '../../../state/hooks/forwardDialog';
+import { useMessageSelection } from '../../../state/hooks/messageSelection';
+import { MessageDeletePrompt } from './MessageDeletePrompt';
 
 export type ReactionHandler = (keyOrMxc: string, shortcode: string) => void;
 
@@ -448,18 +452,9 @@ export const MessageDeleteItem = as<
     )
   );
 
-  const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
-    evt.preventDefault();
-    if (
-      !eventId ||
-      deleteState.status === AsyncStatus.Loading ||
-      deleteState.status === AsyncStatus.Success
-    )
-      return;
-    const target = evt.target as HTMLFormElement | undefined;
-    const reasonInput = target?.reasonInput as HTMLInputElement | undefined;
-    const reason = reasonInput && reasonInput.value.trim();
-    deleteMessage(reason);
+  const handleConfirm = (reason: string) => {
+    if (!eventId) return;
+    deleteMessage(reason.trim() || undefined).catch(() => undefined);
   };
 
   const handleClose = () => {
@@ -469,75 +464,18 @@ export const MessageDeleteItem = as<
 
   return (
     <>
-      <Overlay open={open} backdrop={<OverlayBackdrop />}>
-        <OverlayCenter>
-          <FocusTrap
-            focusTrapOptions={{
-              initialFocus: false,
-              onDeactivate: handleClose,
-              clickOutsideDeactivates: true,
-              escapeDeactivates: stopPropagation,
-            }}
-          >
-            <Dialog variant="Surface">
-              <Header
-                style={{
-                  padding: `0 ${config.space.S200} 0 ${config.space.S400}`,
-                  borderBottomWidth: config.borderWidth.B300,
-                }}
-                variant="Surface"
-                size="500"
-              >
-                <Box grow="Yes">
-                  <Text size="H4">Delete Message</Text>
-                </Box>
-                <IconButton size="300" onClick={handleClose} radii="300">
-                  <Icon src={Icons.Cross} />
-                </IconButton>
-              </Header>
-              <Box
-                as="form"
-                onSubmit={handleSubmit}
-                style={{ padding: config.space.S400 }}
-                direction="Column"
-                gap="400"
-              >
-                <Text priority="400">
-                  This action is irreversible! Are you sure that you want to delete this message?
-                </Text>
-                <Box direction="Column" gap="100">
-                  <Text size="L400">
-                    Reason{' '}
-                    <Text as="span" size="T200">
-                      (optional)
-                    </Text>
-                  </Text>
-                  <Input name="reasonInput" variant="Background" />
-                  {deleteState.status === AsyncStatus.Error && (
-                    <Text style={{ color: color.Critical.Main }} size="T300">
-                      Failed to delete message! Please try again.
-                    </Text>
-                  )}
-                </Box>
-                <Button
-                  type="submit"
-                  variant="Critical"
-                  before={
-                    deleteState.status === AsyncStatus.Loading ? (
-                      <Spinner fill="Solid" variant="Critical" size="200" />
-                    ) : undefined
-                  }
-                  aria-disabled={deleteState.status === AsyncStatus.Loading}
-                >
-                  <Text size="B400">
-                    {deleteState.status === AsyncStatus.Loading ? 'Deleting...' : 'Delete'}
-                  </Text>
-                </Button>
-              </Box>
-            </Dialog>
-          </FocusTrap>
-        </OverlayCenter>
-      </Overlay>
+      <MessageDeletePrompt
+        open={open && deleteState.status !== AsyncStatus.Success}
+        count={1}
+        deleting={deleteState.status === AsyncStatus.Loading}
+        error={
+          deleteState.status === AsyncStatus.Error
+            ? 'Не удалось удалить сообщение! Попробуйте ещё раз.'
+            : undefined
+        }
+        onCancel={handleClose}
+        onConfirm={handleConfirm}
+      />
       <Button
         variant="Critical"
         fill="None"
@@ -1149,7 +1087,18 @@ export const Message = as<'div', MessageProps>(
     const memberChange = membersAPI.getMemberChangeType(senderId);
     const isNewChange = ct.directRooms.read.has(roomId) ? false : membersAPI.isNewChange(senderId);
 
+    const selection = useMessageSelection(roomId);
+    const openForwardDialog = useOpenForwardDialog();
+    const isSelectable = Boolean(canDelete) && !edit && !redacted;
+    const isSelected = isSelectable && selection.isSelected(event.event_id);
+
     const handleContextMenu: MouseEventHandler<HTMLDivElement> = (evt) => {
+      if (selection.isActive) {
+        if (!isSelectable) return;
+        evt.preventDefault();
+        selection.toggle(event);
+        return;
+      }
       if (evt.altKey || !window.getSelection()?.isCollapsed || edit) return;
       const tag = (evt.target as any).tagName;
       if (typeof tag === 'string' && tag.toLowerCase() === 'a') return;
@@ -1160,6 +1109,15 @@ export const Message = as<'div', MessageProps>(
         width: 0,
         height: 0,
       });
+    };
+
+    const handleRowClick: MouseEventHandler<HTMLDivElement> = (evt) => {
+      props.onClick?.(evt);
+      if (!selection.isActive || edit || !isSelectable) return;
+      if (!window.getSelection()?.isCollapsed) return;
+      const target = evt.target as HTMLElement;
+      if (target.closest('a, button, input, textarea, [role="button"]')) return;
+      selection.toggle(event);
     };
 
     const handleOpenMenu: MouseEventHandler<HTMLButtonElement> = (evt) => {
@@ -1190,18 +1148,20 @@ export const Message = as<'div', MessageProps>(
       <MessageBase
         className={classNames(css.MessageBase, className, {
           [css.MessageBaseBubbleCollapsed]: messageLayout === MessageLayout.Bubble && collapse,
+          [css.MessageBaseSelecting]: selection.isActive,
         })}
         tabIndex={0}
         space={messageSpacing}
         collapse={collapse}
         highlight={highlight}
-        selected={!!selected || !!menuAnchor || !!emojiBoardAnchor}
+        selected={isSelected || !!selected || !!menuAnchor || !!emojiBoardAnchor}
+        onClick={handleRowClick}
         {...props}
         {...hoverProps}
         {...focusWithinProps}
         ref={ref}
       >
-        {!edit && (hover || !!menuAnchor || !!emojiBoardAnchor) && (
+        {!edit && !selection.isActive && (hover || !!menuAnchor || !!emojiBoardAnchor) && (
           <div className={css.MessageOptionsBase}>
             <Menu className={css.MessageOptionsBar} variant="Surface">
               <Box gap="100">
@@ -1282,6 +1242,19 @@ export const Message = as<'div', MessageProps>(
               </Box>
             </Menu>
           </div>
+        )}
+
+        {selection.isActive && isSelectable && (
+          <Box className={css.MessageSelectionCheckbox} alignItems="Center" justifyContent="Center">
+            <Checkbox
+              size="200"
+              variant="Primary"
+              checked={isSelected}
+              onClick={() => {
+                selection.toggle(event);
+              }}
+            />
+          </Box>
         )}
 
         {menuAnchor && (
@@ -1388,6 +1361,44 @@ export const Message = as<'div', MessageProps>(
                           </EditButtonHost>
                         )}
                       </>
+                    )}
+                    <MenuItem
+                      size="300"
+                      after={<Icon size="100" src={Icons.ArrowRight} />}
+                      radii="300"
+                      data-event-id={event.event_id}
+                      onClick={() => {
+                        openForwardDialog({
+                          eventsToForward: [event],
+                          roomId,
+                        });
+                        closeMenu();
+                      }}
+                    >
+                      <Text className={css.MessageMenuItemText} as="span" size="T300" truncate>
+                        Переслать
+                      </Text>
+                    </MenuItem>
+                    {!redacted && (
+                      <MenuItem
+                        size="300"
+                        after={<Icon size="100" src={Icons.Check} />}
+                        radii="300"
+                        data-event-id={event.event_id}
+                        onClick={() => {
+                          selection.toggle(event);
+                          closeMenu();
+                        }}
+                      >
+                        <Text
+                          className={css.MessageMenuItemText}
+                          as="span"
+                          size="T300"
+                          truncate
+                        >
+                          Выбрать
+                        </Text>
+                      </MenuItem>
                     )}
                     {!hideReadReceipts && (
                       <MessageReadReceiptItem
