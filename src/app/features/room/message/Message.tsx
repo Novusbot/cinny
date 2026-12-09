@@ -1089,7 +1089,7 @@ export const Message = as<'div', MessageProps>(
 
     const selection = useMessageSelection(roomId);
     const openForwardDialog = useOpenForwardDialog();
-    const isSelectable = Boolean(canDelete) && !edit && !redacted;
+    const isSelectable = !edit && !redacted;
     const isSelected = isSelectable && selection.isSelected(event.event_id);
 
     const handleContextMenu: MouseEventHandler<HTMLDivElement> = (evt) => {
