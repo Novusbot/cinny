@@ -55,6 +55,7 @@ import {
   UploadBoardImperativeHandlers,
 } from '../../components/upload-board';
 import { useSetting } from '../../state/hooks/settings';
+import { useOpenInsertLinkDialog } from '../../state/hooks/insertLinkDialog';
 import { CommandAutocomplete } from './CommandAutocomplete';
 import { useCommands } from '../../hooks/useCommands';
 import { mobileOrTablet } from '../../utils/user-agent';
@@ -104,6 +105,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const powerLevels = usePowerLevelsContext();
     const creators = useRoomCreators(roomId);
     const memberAPI = useRoomMembersAPI();
+    const openInsertLinkDialog = useOpenInsertLinkDialog();
 
     const composerId = getComposerId(roomId, threadId);
     const [draft, setDraft] = useAtom(composerToDraftAtom(composerId));
@@ -197,6 +199,36 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
 
     const handleKeyDown: KeyboardEventHandler = useCallback(
       (evt) => {
+        if (isKeyHotkey('mod+k', evt)) {
+          evt.preventDefault();
+          evt.stopPropagation();
+          const selectedText = editor.selection ? Editor.string(editor, editor.selection) : '';
+          const readClipboard = async (): Promise<string> => {
+            try {
+              if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+                return (await navigator.clipboard.readText()) ?? '';
+              }
+            } catch {
+              // Ignore clipboard read failure
+            }
+            return '';
+          };
+
+          readClipboard().then((clipText) => {
+            const trimmedClip = clipText.trim();
+            const isUrl = /^https?:\/\//i.test(trimmedClip);
+            openInsertLinkDialog({
+              initialText: selectedText,
+              initialUrl: isUrl ? trimmedClip : '',
+              onInsert: (text, url) => {
+                ReactEditor.focus(editor);
+                const linkText = text.trim() || url;
+                Editor.insertText(editor, `[${linkText}](${url})`);
+              },
+            });
+          });
+          return;
+        }
         if (
           (isKeyHotkey('mod+enter', evt) || (!enterForNewline && isKeyHotkey('enter', evt))) &&
           !isComposing(evt)
@@ -217,7 +249,16 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
           ReactEditor.blur(editor);
         }
       },
-      [editor, submit, replyDraft, setReplyDraft, enterForNewline, autocompleteQuery, isComposing]
+      [
+        editor,
+        submit,
+        replyDraft,
+        setReplyDraft,
+        enterForNewline,
+        autocompleteQuery,
+        isComposing,
+        openInsertLinkDialog,
+      ]
     );
 
     const handleKeyUp: KeyboardEventHandler = useCallback(
