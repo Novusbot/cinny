@@ -13,11 +13,11 @@ import classNames from 'classnames';
 
 import * as css from './styles.css';
 import * as PatternsCss from '../../styles/Patterns.css';
-import CinnySVG from '../../../../public/res/svg/cinny.svg';
+import CinnyTLogo from '../../../../public/res/png/cinnyt-logo.png';
 import { AuthFooter } from './AuthFooter';
 
 export function AuthLogo({ large }: { large?: boolean }) {
-  return <img className={css.AuthLogo({ large })} src={CinnySVG} alt="Cinny Logo" />;
+  return <img className={css.AuthLogo({ large })} src={CinnyTLogo} alt="CinnyT Logo" />;
 }
 
 type AuthLayoutProps = {

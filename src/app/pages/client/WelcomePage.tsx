@@ -10,7 +10,7 @@ Please see LICENSE file in root of repository for full details.
 import React from 'react';
 import { Box, Button, Icon, Icons, Text, config, toRem } from 'folds';
 import { Page, PageHero, PageHeroSection } from '../../components/page';
-import CinnySVG from '../../../../public/res/svg/cinny.svg';
+import CinnyTLogo from '../../../../public/res/png/cinnyt-logo.png';
 
 export function WelcomePage() {
   return (
@@ -23,8 +23,8 @@ export function WelcomePage() {
       >
         <PageHeroSection>
           <PageHero
-            icon={<img width="70" height="70" src={CinnySVG} alt="Cinny Logo" />}
-            title="Welcome to Cinny"
+            icon={<img width="70" height="70" src={CinnyTLogo} alt="CinnyT Logo" />}
+            title="Welcome to CinnyT"
             subTitle={
               <span>
                 Yet another matrix client.{' '}

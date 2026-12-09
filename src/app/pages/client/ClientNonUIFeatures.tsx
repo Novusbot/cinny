@@ -13,9 +13,9 @@ import { useNavigate } from 'react-router-dom';
 import { useSetting } from '../../state/hooks/settings';
 import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
 import { notificationPermission, setFavicon, tryNotify } from '../../utils/dom';
-import LogoSVG from '../../../../public/res/svg/cinny.svg';
-import LogoUnreadSVG from '../../../../public/res/svg/cinny-unread.svg';
-import LogoHighlightSVG from '../../../../public/res/svg/cinny-highlight.svg';
+import LogoPNG from '../../../../public/res/png/cinnyt-logo.png';
+import LogoUnreadPNG from '../../../../public/res/png/cinnyt-unread.png';
+import LogoHighlightPNG from '../../../../public/res/png/cinnyt-highlight.png';
 import { getRoomsTotalNotifications } from '../../state/hooks/roomNotifications';
 import { useClient } from '../../hooks/useClient';
 import { getInboxInvitesPath, getInboxNotificationsPath } from '../pathUtils';
@@ -57,9 +57,9 @@ function FaviconUpdater() {
 
   useEffect(() => {
     if (notificaitonCount.count > 0) {
-      setFavicon(notificaitonCount.highlight ? LogoHighlightSVG : LogoUnreadSVG);
+      setFavicon(notificaitonCount.highlight ? LogoHighlightPNG : LogoUnreadPNG);
     } else {
-      setFavicon(LogoSVG);
+      setFavicon(LogoPNG);
     }
   }, [notificaitonCount]);
 
@@ -80,8 +80,8 @@ function InviteNotifications() {
   const notify = useCallback(
     (count: number) => {
       const noti = new window.Notification('Invitation', {
-        icon: LogoSVG,
-        badge: LogoSVG,
+        icon: LogoPNG,
+        badge: LogoPNG,
         body: `You have ${count} new invitation request.`,
         silent: true,
       });
@@ -140,9 +140,9 @@ function MessageNotifications() {
   const notify = useCallback(
     (total: number) => {
       const noti = new window.Notification(total === 1 ? 'New message' : `${total} new messages`, {
-        icon: LogoSVG,
-        badge: LogoSVG,
-        body: 'You have unread notifications in Cinny.',
+        icon: LogoPNG,
+        badge: LogoPNG,
+        body: 'You have unread notifications in CinnyT.',
         silent: true,
         tag: 'cinny-messages',
       });
