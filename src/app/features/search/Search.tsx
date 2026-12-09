@@ -228,7 +228,32 @@ export function Search({ requestClose }: SearchProps) {
   };
 
   const openDirectUser = (userId: string) => {
-    navigate(withSearchParam(getDirectCreatePath(), { userId }));
+    let existingDmRoomId: string | undefined;
+
+    for (const [rId, uId] of directRoomToUser.entries()) {
+      if (
+        uId === userId &&
+        (ct.rooms.join.read.includes(rId) || (ct.rooms.join.read as any).has?.(rId))
+      ) {
+        existingDmRoomId = rId;
+        break;
+      }
+    }
+
+    if (!existingDmRoomId) {
+      for (const rId of directs) {
+        if (getRoomHeroes(rId).includes(userId)) {
+          existingDmRoomId = rId;
+          break;
+        }
+      }
+    }
+
+    if (existingDmRoomId) {
+      navigateRoom(existingDmRoomId);
+    } else {
+      navigate(withSearchParam(getDirectCreatePath(), { userId }));
+    }
     requestClose();
   };
 
