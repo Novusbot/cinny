@@ -7,7 +7,7 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import React, { MouseEventHandler, forwardRef, useState } from 'react';
+import React, { MouseEventHandler, forwardRef, useEffect, useState } from 'react';
 import {
   Avatar,
   Box,
@@ -66,6 +66,9 @@ import { webRTCSupported } from '../../utils/rtc';
 import { getJoinRoomStateId } from '../../../client/storage/collections';
 import { isCallRoom } from '../../utils/room';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
+import { useRoomLastMessage, LastMessageInfo } from '../../hooks/useRoomLastMessage';
+import { formatLastMessageTime } from '../../utils/formatTime';
+import * as css from './styles.css';
 
 type RoomNavItemMenuProps = {
   roomId: string;
@@ -246,6 +249,42 @@ function CallChatToggle() {
   );
 }
 
+function LastMessageSenderAvatar({ avatarUrl, name }: { avatarUrl?: string | null; name: string }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img src={avatarUrl} alt="" className={css.SenderAvatar} onError={() => setImgFailed(true)} />
+    );
+  }
+
+  return <span className={css.SenderInitials}>{nameInitials(name)}</span>;
+}
+
+function LastMessagePrefix({ lastMessage }: { lastMessage: LastMessageInfo }) {
+  if (lastMessage.senderPrefix === 'Вы: ') {
+    return <span className={css.SenderPrefix}>Вы: </span>;
+  }
+
+  if (lastMessage.senderPrefix) {
+    return (
+      <>
+        <LastMessageSenderAvatar
+          avatarUrl={lastMessage.senderAvatarUrl}
+          name={lastMessage.senderPrefix}
+        />
+        <span className={css.SenderName}>{lastMessage.senderPrefix}: </span>
+      </>
+    );
+  }
+
+  return null;
+}
+
 type RoomNavItemProps = {
   roomId: string;
   roomName: string;
@@ -257,6 +296,7 @@ type RoomNavItemProps = {
   showAvatar?: boolean;
   notifications?: TotalNotifications;
   unread?: boolean;
+  isDirect?: boolean;
 };
 export function RoomNavItem({
   roomId,
@@ -269,6 +309,7 @@ export function RoomNavItem({
   joinRule,
   notifications,
   unread,
+  isDirect,
 }: RoomNavItemProps) {
   const ct = useClient();
   const { baseUrl, userId } = ct.session;
@@ -295,8 +336,18 @@ export function RoomNavItem({
 
   const optionsVisible = hover || !!menuAnchor;
   const unreadOrNotification = (notifications && notifications.count > 0) || unread;
+  const isDirectChat = isDirect || linkPath.startsWith('/direct/');
+  const lastMessage = useRoomLastMessage(roomId, isDirectChat);
+  const time = formatLastMessageTime(lastMessage?.timestamp);
   const callSession = useCallSession(roomId);
   const callMembers = useCallMembers(callSession);
+  const hasBadges =
+    (!unreadOrNotification && !selected && typingMember.length > 0) ||
+    unreadOrNotification ||
+    notificationMode !== RoomNotificationMode.Unset ||
+    callMembers.length > 0;
+  const showMeta = Boolean(time || hasBadges);
+
   const startCall = useCallStart();
   const callEmbed = useCallEmbed();
   const callPref = useAtomValue(useCallPreferencesAtom());
@@ -333,6 +384,7 @@ export function RoomNavItem({
 
   return (
     <NavItem
+      className={css.RoomTile}
       variant="Background"
       radii="400"
       highlight={unreadOrNotification}
@@ -347,8 +399,14 @@ export function RoomNavItem({
         onClick={isCallRoom(ct.roomToType.read.get(roomId)) ? handleStartCall : undefined}
       >
         <NavItemContent>
-          <Box as="span" grow="Yes" alignItems="Center" gap="200">
-            <Avatar size="200" radii="400">
+          <Box
+            as="span"
+            grow="Yes"
+            alignItems="Center"
+            gap="200"
+            style={{ minWidth: 0, width: '100%' }}
+          >
+            <Avatar size="200" radii="400" style={{ flexShrink: 0 }}>
               {showAvatar ? (
                 <RoomAvatar
                   roomId={roomId}
@@ -378,7 +436,7 @@ export function RoomNavItem({
                 />
               )}
             </Avatar>
-            <Box as="span" grow="Yes">
+            <Box as="span" direction="Column" grow="Yes" style={{ minWidth: 0, gap: '2px' }}>
               <Text
                 priority={unreadOrNotification ? '500' : '300'}
                 as="span"
@@ -387,28 +445,55 @@ export function RoomNavItem({
               >
                 {roomName}
               </Text>
+              {lastMessage && (
+                <span className={css.MessagePreview}>
+                  <LastMessagePrefix lastMessage={lastMessage} />
+                  <span className={css.PreviewText}>{lastMessage.text}</span>
+                </span>
+              )}
             </Box>
-            {!optionsVisible && !unreadOrNotification && !selected && typingMember.length > 0 && (
-              <Badge size="300" variant="Secondary" fill="Soft" radii="Pill" outlined>
-                <TypingIndicator size="300" disableAnimation />
-              </Badge>
+            {!optionsVisible && showMeta && (
+              <Box
+                as="span"
+                direction="Column"
+                alignItems="End"
+                justifyContent="SpaceBetween"
+                shrink="No"
+                className={css.MetaColumn}
+              >
+                <span className={css.Timestamp}>{time}</span>
+                <Box as="span" alignItems="Center" gap="100" style={{ flexShrink: 0 }}>
+                  {!unreadOrNotification && !selected && typingMember.length > 0 && (
+                    <Badge size="300" variant="Secondary" fill="Soft" radii="Pill" outlined>
+                      <TypingIndicator size="300" disableAnimation />
+                    </Badge>
+                  )}
+                  {unreadOrNotification && (
+                    <UnreadBadgeCenter>
+                      <UnreadBadge
+                        highlight={notifications?.highlight}
+                        count={notifications?.count ?? 0}
+                      />
+                    </UnreadBadgeCenter>
+                  )}
+                  {notificationMode !== RoomNotificationMode.Unset && (
+                    <Icon
+                      size="50"
+                      src={getRoomNotificationModeIcon(notificationMode)}
+                      aria-label={notificationMode}
+                    />
+                  )}
+                  {callMembers.length > 0 && (
+                    <Badge variant="Critical" fill="Solid" size="400">
+                      <Text as="span" size="L400" truncate>
+                        {new Set(callMembers.map((m) => m.userId)).size} Live
+                      </Text>
+                    </Badge>
+                  )}
+                </Box>
+              </Box>
             )}
-            {!optionsVisible && unreadOrNotification && (
-              <UnreadBadgeCenter>
-                <UnreadBadge
-                  highlight={notifications?.highlight}
-                  count={notifications?.count ?? 0}
-                />
-              </UnreadBadgeCenter>
-            )}
-            {!optionsVisible && notificationMode !== RoomNotificationMode.Unset && (
-              <Icon
-                size="50"
-                src={getRoomNotificationModeIcon(notificationMode)}
-                aria-label={notificationMode}
-              />
-            )}
-            {callMembers.length > 0 && (
+            {optionsVisible && callMembers.length > 0 && (
               <Badge variant="Critical" fill="Solid" size="400">
                 <Text as="span" size="L400" truncate>
                   {new Set(callMembers.map((m) => m.userId)).size} Live

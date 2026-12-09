@@ -66,3 +66,93 @@ export const ThreadViewMoreChip = style({
   marginLeft: toRem(8),
   marginBottom: config.space.S200,
 });
+
+export const RoomTile = style({
+  position: 'relative',
+  paddingTop: '8px',
+  paddingBottom: '10px',
+  selectors: {
+    '&::after': {
+      content: "''",
+      position: 'absolute',
+      bottom: 0,
+      right: 0,
+      left: '56px',
+      height: '1px',
+      backgroundColor: 'rgba(128, 128, 128, 0.15)',
+    },
+  },
+});
+
+export const MessagePreview = style({
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  fontSize: toRem(13),
+  lineHeight: 1.35,
+  wordBreak: 'break-word',
+});
+
+export const PreviewText = style({
+  color: '#8E8E93',
+  opacity: 0.7,
+});
+
+export const SenderPrefix = style({
+  color: '#8E8E93',
+  fontWeight: config.fontWeight.W500,
+});
+
+export const SenderName = style({
+  color: '#8E8E93',
+  fontWeight: config.fontWeight.W500,
+});
+
+export const SenderAvatar = style({
+  width: '16px',
+  height: '16px',
+  borderRadius: '50%',
+  objectFit: 'cover',
+  display: 'inline-block',
+  verticalAlign: 'sub',
+  marginRight: '4px',
+  flexShrink: 0,
+});
+
+export const SenderInitials = style({
+  width: '16px',
+  height: '16px',
+  borderRadius: '50%',
+  backgroundColor: 'rgba(128, 128, 128, 0.25)',
+  color: color.Background.OnContainer,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  fontSize: '9px',
+  fontWeight: config.fontWeight.W600,
+  lineHeight: 1,
+  verticalAlign: 'sub',
+  marginRight: '4px',
+  flexShrink: 0,
+});
+
+export const MetaColumn = style({
+  alignSelf: 'stretch',
+  marginLeft: 'auto',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-end',
+  justifyContent: 'space-between',
+  flexShrink: 0,
+  paddingTop: toRem(2),
+  paddingBottom: toRem(2),
+});
+
+export const Timestamp = style({
+  fontSize: toRem(11),
+  lineHeight: 1.2,
+  color: '#8E8E93',
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+});
