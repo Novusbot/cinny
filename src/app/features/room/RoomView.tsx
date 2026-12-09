@@ -9,7 +9,6 @@ Please see LICENSE file in root of repository for full details.
 
 import React, { MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Text, config } from 'folds';
-import { isKeyHotkey } from 'is-hotkey';
 import { putRedact } from 'neurone/lib/api/matrix/client/v3/rooms';
 import { parseMatrixResp, printMatrixError } from 'neurone/lib/matrix-request';
 import { useEditor } from '../../components/editor';
@@ -37,7 +36,6 @@ import { usePowerLevelsContext } from '../../hooks/usePowerLevels';
 import { useRoomPermissions } from '../../hooks/useRoomPermissions';
 import { MessageEvent } from '../../../types/matrix/room';
 import { pluralMessages } from '../../utils/i18n';
-import { useKeyDown } from '../../hooks/useKeyDown';
 
 type RoomViewProps = {
   eventId?: string;
@@ -77,20 +75,6 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
       clearSelection();
     };
   }, [roomId, clearSelection]);
-
-  // ESC to clear selection
-  useKeyDown(
-    window,
-    useCallback(
-      (evt) => {
-        if (!isSelectionActive) return;
-        if (isKeyHotkey('escape', evt)) {
-          clearSelection();
-        }
-      },
-      [isSelectionActive, clearSelection]
-    )
-  );
 
   const creators = useRoomCreators(roomId);
   const powerLevels = usePowerLevelsContext();

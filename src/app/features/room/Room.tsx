@@ -46,6 +46,7 @@ import { useMacNavigation } from '../../hooks/useMacNavigation';
 import { hasOpenDialogsAtom } from '../../state/navigationStack';
 import { getHomePath } from '../../pages/pathUtils';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
+import { useMessageSelection } from '../../state/hooks/messageSelection';
 
 export function Room() {
   const { eventId } = useParams();
@@ -83,16 +84,25 @@ export function Room() {
   const hasOpenDialogs = useAtomValue(hasOpenDialogsAtom);
   const markAsRead = useMarkAsRead(roomId);
 
+  const selection = useMessageSelection(roomId);
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+
   const activeThreadRef = useRef(activeThread);
   activeThreadRef.current = activeThread;
 
   // macOS trackpad/mouse swipe navigation
   useMacNavigation(
     useCallback(() => {
-      // Priority 2: If thread is open, close it
+      // Priority 2: If message selection is active, clear it and consume swipe
+      if (selectionRef.current.isActive) {
+        selectionRef.current.clear();
+        return true;
+      }
+      // Priority 3: If thread is open, close it and consume swipe
       if (activeThreadRef.current) {
         timeline?.closeThread();
-        return true; // Consume the swipe
+        return true;
       }
       return false; // Allow navigation home
     }, [timeline])
@@ -109,13 +119,19 @@ export function Room() {
             return;
           }
 
-          // Priority 2: If thread is open, close it
+          // Priority 2: Message selection mode active -> clear selection
+          if (selectionRef.current.isActive) {
+            selectionRef.current.clear();
+            return;
+          }
+
+          // Priority 3: Thread open -> close thread
           if (activeThreadRef.current) {
             timeline?.closeThread();
             return;
           }
 
-          // Priority 3: Otherwise, mark room as read and navigate home
+          // Priority 4: Navigate home
           markAsRead();
           navigate(getHomePath(), { replace: false });
         }
