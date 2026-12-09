@@ -27,7 +27,7 @@ import {
 } from 'folds';
 import { useFocusWithin, useHover } from 'react-aria';
 import FocusTrap from 'focus-trap-react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { NavItem, NavItemContent, NavItemOptions, NavLink } from '../../components/nav';
 import { UnreadBadge, UnreadBadgeCenter } from '../../components/unread-badge';
 import { RoomAvatar, RoomIcon } from '../../components/room-avatar';
@@ -72,6 +72,8 @@ import { useUserProfile } from '../../hooks/useUserProfile';
 import { getMxIdLocalPart } from '../../utils/matrix';
 import { formatLastMessageTime } from '../../utils/formatTime';
 import { useIsRoomPinned, useTogglePinRoom } from '../../state/hooks/pinnedRooms';
+import { markedUnreadRoomsAtom, useIsRoomMarkedUnread } from '../../state/room/markedUnread';
+import { setRoomMarkedUnread } from '../../utils/markedUnread';
 import * as css from './styles.css';
 
 type RoomNavItemMenuProps = {
@@ -96,12 +98,29 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
     const markAsRead = useMarkAsRead(roomId);
     const isPinned = useIsRoomPinned(roomId);
     const togglePin = useTogglePinRoom(roomId);
-    const unreadOrNotification = (notifications && notifications.count > 0) || unread;
+    const isMarkedUnread = useIsRoomMarkedUnread(roomId);
+    const setMarkedRooms = useSetAtom(markedUnreadRoomsAtom);
+    const unreadOrNotification = (notifications && notifications.count > 0) || unread || isMarkedUnread;
 
     const [invitePrompt, setInvitePrompt] = useState(false);
 
-    const handleMarkAsRead = () => {
-      markAsRead();
+    const handleToggleRead = () => {
+      if (unreadOrNotification) {
+        setMarkedRooms((prev) => {
+          const next = new Set(prev);
+          next.delete(roomId);
+          return next;
+        });
+        setRoomMarkedUnread(ct, roomId, false);
+        markAsRead();
+      } else {
+        setMarkedRooms((prev) => {
+          const next = new Set(prev);
+          next.add(roomId);
+          return next;
+        });
+        setRoomMarkedUnread(ct, roomId, true);
+      }
       requestClose();
     };
 
@@ -139,14 +158,18 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
         )}
         <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
           <MenuItem
-            onClick={handleMarkAsRead}
+            onClick={handleToggleRead}
             size="300"
-            after={<Icon size="100" src={Icons.CheckTwice} />}
+            after={
+              <Icon
+                size="100"
+                src={unreadOrNotification ? Icons.CheckTwice : Icons.MessageUnread}
+              />
+            }
             radii="300"
-            disabled={!unreadOrNotification}
           >
             <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
-              Mark as Read
+              {unreadOrNotification ? 'Mark as Read' : 'Mark as Unread'}
             </Text>
           </MenuItem>
           <MenuItem

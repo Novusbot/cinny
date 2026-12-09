@@ -8,6 +8,7 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import { useCallback } from 'react';
+import { useSetAtom } from 'jotai';
 import { useClient } from './useClient';
 import { getReadReceiptId, getUnreadThreadNotificationId } from '../../client/storage/collections';
 import { ThreadId } from '../../types/matrix/room';
@@ -16,30 +17,57 @@ import { useSetting, useSettings } from '../state/hooks/settings';
 import { ClientContext } from '../../client/context';
 import { RoomToNotifications } from '../state/room/roomToNotifications';
 import { getTotalCount } from '../state/hooks/roomNotifications';
+import { getThreadId } from '../utils/room';
+import { markedUnreadRoomsAtom } from '../state/room/markedUnread';
+import { setRoomMarkedUnread } from '../utils/markedUnread';
 
 const getLatestTimelineEvent = (ct: ClientContext, roomId: string, threadId?: string) => {
   if (!threadId) return ct.roomToLatestEvent.read.get(roomId);
 
   const threadTimeline = ct.roomToTimeline.read.get(roomId)?.threads.read.get(threadId);
   const batch = threadTimeline?.batch.read;
-  if (!batch) return undefined;
-  if (batch.next.token) {
-    // not latest event;
-    return undefined;
+  if (batch && !batch.next.token) {
+    const { events } = batch.messages;
+    if (events.length > 0) {
+      return events[events.length - 1];
+    }
   }
-  const { events } = batch.messages;
-  return events[events.length - 1];
+
+  const roomLatest = ct.roomToLatestEvent.read.get(roomId);
+  if (roomLatest && getThreadId(roomLatest) === threadId) {
+    return roomLatest;
+  }
+
+  return undefined;
 };
 
 export const useMarkAsRead = (roomId: string, threadId?: string) => {
   const ct = useClient();
   const { hideActivity } = useSettings();
+  const setMarkedRooms = useSetAtom(markedUnreadRoomsAtom);
 
   const clearNotificationCount = useCallback(async () => {
     if (threadId) {
       await ct.storage.unreadThreadNotifications.write.delete(
         getUnreadThreadNotificationId(roomId, threadId)
       );
+      // Also update/decrement room-level notification if present so the badge doesn't linger
+      const roomNotification = ct.notifications.read.find((n) => n.id === roomId);
+      const count = roomNotification?.unread.notification_count;
+      if (roomNotification && count !== undefined && count > 0) {
+        const newCount = Math.max(0, count - 1);
+        if (newCount === 0) {
+          await ct.storage.unreadNotifications.write.delete(roomId);
+        } else {
+          await ct.storage.unreadNotifications.write.put({
+            id: roomId,
+            unread: {
+              ...roomNotification.unread,
+              notification_count: newCount,
+            },
+          });
+        }
+      }
     } else {
       await ct.storage.unreadNotifications.write.delete(roomId);
     }
@@ -49,6 +77,16 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
     // do not mark as read until first sync is complete
     // and we have latest read markers.
     if (ct.firstSync.read) return;
+
+    if (!threadId) {
+      setMarkedRooms((prev) => {
+        if (!prev.has(roomId)) return prev;
+        const next = new Set(prev);
+        next.delete(roomId);
+        return next;
+      });
+      setRoomMarkedUnread(ct, roomId, false);
+    }
 
     const latestEvent = getLatestTimelineEvent(ct, roomId, threadId);
     const notification = threadId
@@ -82,7 +120,7 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
       latestEvent?.event_id,
       threadId
     );
-  }, [ct, roomId, threadId, clearNotificationCount, hideActivity]);
+  }, [ct, roomId, threadId, clearNotificationCount, hideActivity, setMarkedRooms]);
 
   return markAsRead;
 };
@@ -94,9 +132,17 @@ export const useMarkMultipleRoomsAsRead = (
 ) => {
   const ct = useClient();
   const [hideActivity] = useSetting('hideActivity');
+  const setMarkedRooms = useSetAtom(markedUnreadRoomsAtom);
 
   const markAsRead = useCallback(() => {
+    setMarkedRooms((prev) => {
+      const next = new Set(prev);
+      rooms.forEach((r) => next.delete(r));
+      return next;
+    });
+
     rooms.forEach((roomId) => {
+      setRoomMarkedUnread(ct, roomId, false);
       const n = roomToNotifications.get(roomId);
       if (n) {
         Array.from(n?.threads.entries()).forEach(([tId, tN]) => {

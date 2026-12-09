@@ -87,11 +87,14 @@ import { useLivekitSupport } from '../../hooks/useLivekitSupport';
 import { webRTCSupported } from '../../utils/rtc';
 import { StateEvent } from '../../../types/matrix/room';
 import { isCallRoom } from '../../utils/room';
+import { useSetAtom } from 'jotai';
 import { ThreadsMenu } from './threads-menu';
 import { millify } from '../../plugins/millify';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useRoomUnread } from '../../state/hooks/unread';
 import { unreadRoomsAtom } from '../../state/room/roomToUnread';
+import { markedUnreadRoomsAtom, useIsRoomMarkedUnread } from '../../state/room/markedUnread';
+import { setRoomMarkedUnread } from '../../utils/markedUnread';
 
 type RoomMenuProps = {
   requestClose: () => void;
@@ -106,7 +109,9 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ requestClose }, re
   const roomNotifications = useRoomNotifications(roomId, roomToNotificationsAtom);
   const notifications = useRoomTotalNotifications(roomNotifications);
   const unread = useRoomUnread(roomId, unreadRoomsAtom);
-  const unreadOrNotification = (notifications && notifications.count > 0) || unread;
+  const isMarkedUnread = useIsRoomMarkedUnread(roomId);
+  const setMarkedRooms = useSetAtom(markedUnreadRoomsAtom);
+  const unreadOrNotification = (notifications && notifications.count > 0) || unread || isMarkedUnread;
 
   const powerLevels = usePowerLevelsContext();
   const creators = useRoomCreators(roomId);
@@ -120,8 +125,23 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ requestClose }, re
 
   const [invitePrompt, setInvitePrompt] = useState(false);
 
-  const handleMarkAsRead = () => {
-    markAsRead();
+  const handleToggleRead = () => {
+    if (unreadOrNotification) {
+      setMarkedRooms((prev) => {
+        const next = new Set(prev);
+        next.delete(roomId);
+        return next;
+      });
+      setRoomMarkedUnread(ct, roomId, false);
+      markAsRead();
+    } else {
+      setMarkedRooms((prev) => {
+        const next = new Set(prev);
+        next.add(roomId);
+        return next;
+      });
+      setRoomMarkedUnread(ct, roomId, true);
+    }
     requestClose();
   };
 
@@ -166,14 +186,18 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ requestClose }, re
       )}
       <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
         <MenuItem
-          onClick={handleMarkAsRead}
+          onClick={handleToggleRead}
           size="300"
-          after={<Icon size="100" src={Icons.CheckTwice} />}
+          after={
+            <Icon
+              size="100"
+              src={unreadOrNotification ? Icons.CheckTwice : Icons.MessageUnread}
+            />
+          }
           radii="300"
-          disabled={!unreadOrNotification}
         >
           <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
-            Mark as Read
+            {unreadOrNotification ? 'Mark as Read' : 'Mark as Unread'}
           </Text>
         </MenuItem>
         <RoomNotificationModeSwitcher roomId={roomId} value={notificationMode}>

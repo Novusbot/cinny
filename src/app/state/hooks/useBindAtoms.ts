@@ -18,6 +18,7 @@ import {
 import { ClientContext } from '../../../client/context';
 import { unreadRoomsAtom, useBindUnreadRoomsAtom } from '../room/roomToUnread';
 import { roomToHeroMembersAtom, useBindRoomToHeroMembers } from '../room/roomToHeroMembers';
+import { markedUnreadRoomsAtom, useBindMarkedUnreadAtom } from '../room/markedUnread';
 
 export const useBindAtoms = (ct: ClientContext) => {
   useBindMDirectAtom(ct, mDirectAtom);
@@ -25,6 +26,7 @@ export const useBindAtoms = (ct: ClientContext) => {
   useBindRoomToParentsAtom(ct, roomToParentsAtom);
   useBindRoomToNotificationsAtom(ct, roomToNotificationsAtom);
   useBindRoomToHeroMembers(ct, roomToHeroMembersAtom);
+  useBindMarkedUnreadAtom(ct, markedUnreadRoomsAtom);
   useBindUnreadRoomsAtom(ct, unreadRoomsAtom);
 
   useBindRoomIdToTypingMembersAtom(ct, roomIdToTypingMembersAtom);
