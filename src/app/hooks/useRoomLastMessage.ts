@@ -7,7 +7,7 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 import { useClient } from './useClient';
 import { useMediaAuthentication } from './useMediaAuthentication';
@@ -15,6 +15,7 @@ import { mxcToHttp } from '../../client/mxcToHttp';
 import { roomMemberContentAvatarUrl, roomMemberContentDisplayname } from '../utils/room';
 import { getMxIdLocalPart } from '../utils/matrix';
 import { getJoinRoomMemberId } from '../../client/storage/collections';
+import { EventDecryptionIdle, EventDecryptionSuccess } from '../../client/decryption';
 
 export interface LastMessageInfo {
   senderPrefix: string | null;
@@ -22,6 +23,34 @@ export interface LastMessageInfo {
   text: string;
   timestamp: Date | null;
 }
+
+const formatMessageBody = (event: MessageEventWithoutRoomId): string | undefined => {
+  const content = event.content as any;
+  const msgtype = content?.msgtype;
+
+  if (msgtype === 'm.image') {
+    return '📷 Фото';
+  }
+  if (msgtype === 'm.video') {
+    return '🎥 Видео';
+  }
+  if (msgtype === 'm.audio') {
+    return '🎵 Аудио';
+  }
+  if (msgtype === 'm.file') {
+    return '📎 Файл';
+  }
+  if (msgtype === 'm.location') {
+    return '📍 Геолокация';
+  }
+  if (event.type === 'm.sticker') {
+    return 'Стикер';
+  }
+  if (content?.body) {
+    return content.body;
+  }
+  return undefined;
+};
 
 export const useRoomLastMessage = (
   roomId: string,
@@ -32,40 +61,54 @@ export const useRoomLastMessage = (
   const { userId: myUserId, baseUrl } = ct.session;
 
   const [lastMessage, setLastMessage] = useState<LastMessageInfo | undefined>();
+  const activeRef = useRef(true);
+  const decryptionUnsubRef = useRef<(() => void) | undefined>();
 
   const extractMessageInfo = useCallback(
     async (event: MessageEventWithoutRoomId | undefined): Promise<LastMessageInfo | undefined> => {
-      if (!event) return undefined;
+      if (!event) {
+        decryptionUnsubRef.current?.();
+        decryptionUnsubRef.current = undefined;
+        return undefined;
+      }
 
       const { type } = event;
       let body: string | undefined;
 
       if (type === 'm.room.encrypted') {
-        const decrypted = ct.decryption.getDecryptedMessageEvent(roomId, event);
-        if (decrypted && 'content' in decrypted && (decrypted.content as any)?.body) {
-          body = (decrypted.content as any).body;
+        const encEvent = ct.decryption.decryptableMessageEvent(roomId, event);
+        decryptionUnsubRef.current?.();
+        decryptionUnsubRef.current = encEvent.decryption.subscribe((status) => {
+          if (status instanceof EventDecryptionSuccess) {
+            extractMessageInfo(event).then((info) => {
+              if (activeRef.current) setLastMessage(info);
+            });
+          }
+        });
+
+        let decrypted: MessageEventWithoutRoomId | undefined;
+        if (encEvent.decryption.read instanceof EventDecryptionIdle) {
+          encEvent.decrypt();
+        } else if (encEvent.decryption.read instanceof EventDecryptionSuccess) {
+          decrypted = encEvent.decryption.read.event;
         } else {
+          await encEvent.decrypt();
+          if (encEvent.decryption.read instanceof EventDecryptionSuccess) {
+            decrypted = encEvent.decryption.read.event;
+          }
+        }
+
+        if (decrypted) {
+          body = formatMessageBody(decrypted);
+        }
+        if (!body) {
           body = '🔒 Зашифрованное сообщение';
         }
       } else {
-        const content = event.content as any;
-        const msgtype = content?.msgtype;
+        decryptionUnsubRef.current?.();
+        decryptionUnsubRef.current = undefined;
 
-        if (msgtype === 'm.image') {
-          body = '📷 Фото';
-        } else if (msgtype === 'm.video') {
-          body = '🎥 Видео';
-        } else if (msgtype === 'm.audio') {
-          body = '🎵 Аудио';
-        } else if (msgtype === 'm.file') {
-          body = '📎 Файл';
-        } else if (msgtype === 'm.location') {
-          body = '📍 Геолокация';
-        } else if (type === 'm.sticker') {
-          body = 'Стикер';
-        } else if (content?.body) {
-          body = content.body;
-        }
+        body = formatMessageBody(event);
       }
 
       if (!body) return undefined;
@@ -114,12 +157,12 @@ export const useRoomLastMessage = (
   );
 
   useEffect(() => {
-    let active = true;
+    activeRef.current = true;
 
     const update = async () => {
       const event = ct.roomToLatestEvent.read.get(roomId);
       const info = await extractMessageInfo(event);
-      if (active) {
+      if (activeRef.current) {
         setLastMessage(info);
       }
     };
@@ -128,8 +171,10 @@ export const useRoomLastMessage = (
 
     const unsubscribe = ct.roomToLatestEvent.subscribe(update);
     return () => {
-      active = false;
+      activeRef.current = false;
       unsubscribe();
+      decryptionUnsubRef.current?.();
+      decryptionUnsubRef.current = undefined;
     };
   }, [ct, roomId, extractMessageInfo]);
 
