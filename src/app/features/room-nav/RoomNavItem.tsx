@@ -67,6 +67,7 @@ import { getJoinRoomStateId } from '../../../client/storage/collections';
 import { isCallRoom } from '../../utils/room';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useRoomLastMessage, LastMessageInfo } from '../../hooks/useRoomLastMessage';
+import { useRoomMember } from '../../hooks/useRoomMember';
 import { formatLastMessageTime } from '../../utils/formatTime';
 import { useIsRoomPinned, useTogglePinRoom } from '../../state/hooks/pinnedRooms';
 import * as css from './styles.css';
@@ -283,24 +284,53 @@ function LastMessageSenderAvatar({ avatarUrl, name }: { avatarUrl?: string | nul
   return <span className={css.SenderInitials}>{nameInitials(name)}</span>;
 }
 
-function LastMessagePrefix({ lastMessage }: { lastMessage: LastMessageInfo }) {
-  if (lastMessage.senderPrefix === 'Вы: ') {
+function GroupSenderPrefix({ roomId, senderId }: { roomId: string; senderId: string }) {
+  const ct = useClient();
+  const { baseUrl } = ct.session;
+  const useAuthentication = useMediaAuthentication();
+  const { getName, getAvatar } = useRoomMember(roomId, senderId);
+
+  const name = getName();
+  const avatarMxc = getAvatar();
+  const avatarUrl = avatarMxc
+    ? mxcToHttp(baseUrl, avatarMxc, useAuthentication).thumbnail({
+        width: 32,
+        height: 32,
+      })
+    : undefined;
+
+  return (
+    <>
+      <LastMessageSenderAvatar avatarUrl={avatarUrl} name={name} />
+      <span className={css.SenderName}>{name}: </span>
+    </>
+  );
+}
+
+function LastMessagePrefix({
+  roomId,
+  lastMessage,
+  isDirect,
+}: {
+  roomId: string;
+  lastMessage: LastMessageInfo;
+  isDirect?: boolean;
+}) {
+  const ct = useClient();
+  const myUserId = ct.session.userId;
+  const senderId = lastMessage.senderId;
+
+  if (!senderId) return null;
+
+  if (senderId === myUserId) {
     return <span className={css.SenderPrefix}>Вы: </span>;
   }
 
-  if (lastMessage.senderPrefix) {
-    return (
-      <>
-        <LastMessageSenderAvatar
-          avatarUrl={lastMessage.senderAvatarUrl}
-          name={lastMessage.senderPrefix}
-        />
-        <span className={css.SenderName}>{lastMessage.senderPrefix}: </span>
-      </>
-    );
+  if (isDirect) {
+    return null;
   }
 
-  return null;
+  return <GroupSenderPrefix roomId={roomId} senderId={senderId} />;
 }
 
 type RoomNavItemProps = {
@@ -356,7 +386,7 @@ export function RoomNavItem({
   const unreadOrNotification = (notifications && notifications.count > 0) || unread;
   const isPinned = useIsRoomPinned(roomId);
   const isDirectChat = isDirect || linkPath.startsWith('/direct/');
-  const lastMessage = useRoomLastMessage(roomId, isDirectChat);
+  const lastMessage = useRoomLastMessage(roomId);
   const time = formatLastMessageTime(lastMessage?.timestamp);
   const callSession = useCallSession(roomId);
   const callMembers = useCallMembers(callSession);
@@ -476,7 +506,11 @@ export function RoomNavItem({
               </Box>
               {lastMessage && (
                 <span className={css.MessagePreview}>
-                  <LastMessagePrefix lastMessage={lastMessage} />
+                  <LastMessagePrefix
+                    roomId={roomId}
+                    lastMessage={lastMessage}
+                    isDirect={isDirectChat}
+                  />
                   <span className={css.PreviewText}>{lastMessage.text}</span>
                 </span>
               )}

@@ -10,11 +10,6 @@ Please see LICENSE file in root of repository for full details.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 import { useClient } from './useClient';
-import { useMediaAuthentication } from './useMediaAuthentication';
-import { mxcToHttp } from '../../client/mxcToHttp';
-import { roomMemberContentAvatarUrl, roomMemberContentDisplayname } from '../utils/room';
-import { getMxIdLocalPart } from '../utils/matrix';
-import { getJoinRoomMemberId } from '../../client/storage/collections';
 import {
   EventDecryptionError,
   EventDecryptionIdle,
@@ -22,8 +17,7 @@ import {
 } from '../../client/decryption';
 
 export interface LastMessageInfo {
-  senderPrefix: string | null;
-  senderAvatarUrl: string | null;
+  senderId: string | null;
   text: string;
   timestamp: Date | null;
 }
@@ -57,19 +51,16 @@ const formatMessageBody = (event: MessageEventWithoutRoomId): string | undefined
 };
 
 export const useRoomLastMessage = (
-  roomId: string,
-  isDirect?: boolean
+  roomId: string
 ): LastMessageInfo | undefined => {
   const ct = useClient();
-  const useAuthentication = useMediaAuthentication();
-  const { userId: myUserId, baseUrl } = ct.session;
 
   const [lastMessage, setLastMessage] = useState<LastMessageInfo | undefined>();
   const activeRef = useRef(true);
   const decryptionUnsubRef = useRef<(() => void) | undefined>();
 
   const extractMessageInfo = useCallback(
-    async (event: MessageEventWithoutRoomId | undefined): Promise<LastMessageInfo | undefined> => {
+    (event: MessageEventWithoutRoomId | undefined): LastMessageInfo | undefined => {
       if (!event) {
         decryptionUnsubRef.current?.();
         decryptionUnsubRef.current = undefined;
@@ -100,9 +91,8 @@ export const useRoomLastMessage = (
               unsub();
               decryptionUnsubRef.current = undefined;
               if (activeRef.current) {
-                extractMessageInfo(event).then((info) => {
-                  if (activeRef.current) setLastMessage(info);
-                });
+                const info = extractMessageInfo(event);
+                if (activeRef.current && info) setLastMessage(info);
               }
             } else if (status instanceof EventDecryptionError) {
               unsub();
@@ -127,60 +117,26 @@ export const useRoomLastMessage = (
 
       if (!body) return undefined;
 
-      const senderId = event.sender;
-      const isMe = senderId === myUserId;
-
-      let senderPrefix: string | null = null;
-      let senderAvatarUrl: string | null = null;
-
-      if (isMe) {
-        senderPrefix = 'Вы: ';
-      } else if (isDirect) {
-        senderPrefix = null;
-      } else {
-        // Group chat - look up sender name & avatar
-        let member = ct.memberCache.getMember(roomId, senderId);
-        if (!member) {
-          member = await ct.storage.joinRoomMember.read.get(getJoinRoomMemberId(roomId, senderId));
-        }
-
-        const name = member?.event.content
-          ? roomMemberContentDisplayname(member.event.content)
-          : undefined;
-        senderPrefix = name?.trim() || getMxIdLocalPart(senderId) || senderId;
-
-        const avatarMxc = member?.event.content
-          ? roomMemberContentAvatarUrl(member.event.content)
-          : undefined;
-        if (avatarMxc) {
-          senderAvatarUrl = mxcToHttp(baseUrl, avatarMxc, useAuthentication).thumbnail({
-            width: 32,
-            height: 32,
-          });
-        }
-      }
-
       return {
-        senderPrefix,
-        senderAvatarUrl,
+        senderId: event.sender ?? null,
         text: body.replace(/\n/g, ' '),
         timestamp: event.origin_server_ts ? new Date(event.origin_server_ts) : null,
       };
     },
-    [baseUrl, ct, myUserId, roomId, isDirect, useAuthentication]
+    [ct, roomId]
   );
 
   useEffect(() => {
     activeRef.current = true;
     let lastProcessedEventId: string | undefined;
 
-    const update = async () => {
+    const update = () => {
       const event = ct.roomToLatestEvent.read.get(roomId);
       if (event?.event_id === lastProcessedEventId && lastProcessedEventId !== undefined) {
         return;
       }
       lastProcessedEventId = event?.event_id;
-      const info = await extractMessageInfo(event);
+      const info = extractMessageInfo(event);
       if (activeRef.current) {
         setLastMessage(info);
       }

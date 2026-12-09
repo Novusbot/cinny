@@ -27,7 +27,7 @@ export const useRoomMember = (roomId: string, userId: string) => {
 
   const memberEventResult = useObservableValuePromise(memberEventPromise);
 
-  const member = memberEventResult.value;
+  const member = memberEventResult.value ?? ct.memberCache.getMember(roomId, userId);
 
   const getName = useCallback(() => {
     const content = member?.event.content;
