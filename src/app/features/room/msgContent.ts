@@ -60,6 +60,12 @@ const generateThumbnailContent = async (
   return thumbnailContent;
 };
 
+const getUploadFileName = (item: UploadItem): string => {
+  if ('name' in item.file) return item.file.name;
+  if ('name' in item.originalFile) return item.originalFile.name;
+  return 'attachment';
+};
+
 export const getImageMsgContent = async (
   ct: ClientContext,
   item: UploadItem,
@@ -69,10 +75,11 @@ export const getImageMsgContent = async (
   const [imgError, imgEl] = await to(loadImageElement(getImageFileUrl(originalFile)));
   if (imgError) console.warn(imgError);
 
+  const fileName = getUploadFileName(item);
   const content: IImageContent = {
     msgtype: MsgType.Image,
-    filename: file.name,
-    body: file.name,
+    filename: fileName,
+    body: fileName,
     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
   };
   if (imgEl) {
@@ -104,10 +111,11 @@ export const getVideoMsgContent = async (
   const [videoError, videoEl] = await to(loadVideoElement(getVideoFileUrl(originalFile)));
   if (videoError) console.warn(videoError);
 
+  const fileName = getUploadFileName(item);
   const content: IVideoContent = {
     msgtype: MsgType.Video,
-    filename: file.name,
-    body: file.name,
+    filename: fileName,
+    body: fileName,
     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
   };
   if (videoEl) {
@@ -145,10 +153,11 @@ export const getVideoMsgContent = async (
 
 export const getAudioMsgContent = (item: UploadItem, mxc: string): IAudioContent => {
   const { file, encInfo } = item;
+  const fileName = getUploadFileName(item);
   const content: IAudioContent = {
     msgtype: MsgType.Audio,
-    filename: file.name,
-    body: file.name,
+    filename: fileName,
+    body: fileName,
     info: {
       mimetype: file.type,
       size: file.size,
@@ -167,10 +176,11 @@ export const getAudioMsgContent = (item: UploadItem, mxc: string): IAudioContent
 
 export const getFileMsgContent = (item: UploadItem, mxc: string): IFileContent => {
   const { file, encInfo } = item;
+  const fileName = getUploadFileName(item);
   const content: IFileContent = {
     msgtype: MsgType.File,
-    body: file.name,
-    filename: file.name,
+    body: fileName,
+    filename: fileName,
     info: {
       mimetype: file.type,
       size: file.size,

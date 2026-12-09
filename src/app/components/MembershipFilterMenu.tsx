@@ -11,19 +11,24 @@ import FocusTrap from 'focus-trap-react';
 import React from 'react';
 import { config, Menu, MenuItem, Text } from 'folds';
 import { stopPropagation } from '../utils/keyboard';
-import { useMembershipFilterMenu } from '../hooks/useMemberFilter';
+import { MembershipFilterItem, useMembershipFilterMenu } from '../hooks/useMemberFilter';
+
+const dummyGetMembership = () => undefined;
 
 type MembershipFilterMenuProps = {
   requestClose: () => void;
   selected: number;
   onSelect: (index: number) => void;
+  items?: MembershipFilterItem[];
 };
 export function MembershipFilterMenu({
   selected,
   onSelect,
   requestClose,
+  items,
 }: MembershipFilterMenuProps) {
-  const membershipFilterMenu = useMembershipFilterMenu();
+  const defaultItems = useMembershipFilterMenu(dummyGetMembership);
+  const membershipFilterMenu = items ?? defaultItems;
 
   return (
     <FocusTrap

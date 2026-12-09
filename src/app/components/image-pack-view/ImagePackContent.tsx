@@ -130,10 +130,8 @@ export const ImagePackContent = as<'div', ImagePackContentProps>(
           url: data.mxc,
           info: getImageInfo(imgEl, data.file),
         };
-        const image = PackImageReader.fromPackImage(
-          getFileNameWithoutExt(data.file.name),
-          packImage
-        );
+        const fileName = 'name' in data.file ? (data.file as File).name : 'pack_image';
+        const image = PackImageReader.fromPackImage(getFileNameWithoutExt(fileName), packImage);
         if (!image) return;
         handleUploadRemove(data.file);
         setUploadedImages((imgs) => [image, ...imgs]);

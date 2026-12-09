@@ -37,7 +37,7 @@ function PreviewImage({ fileItem }: PreviewImageProps) {
         height: toRem(152),
         filter: metadata.markedAsSpoiler ? 'blur(44px)' : undefined,
       }}
-      alt={originalFile.name}
+      alt={'name' in originalFile ? originalFile.name : 'attachment'}
       src={fileUrl}
     />
   );
@@ -149,6 +149,13 @@ export function UploadCardRenderer({
     }
   }, [upload, onComplete]);
 
+  let fileName = 'attachment';
+  if ('name' in file) {
+    fileName = file.name;
+  } else if ('name' in fileItem.originalFile) {
+    fileName = fileItem.originalFile.name;
+  }
+
   return (
     <UploadCard
       radii="300"
@@ -218,7 +225,7 @@ export function UploadCardRenderer({
       }
     >
       <Text size="H6" truncate>
-        {file.name}
+        {fileName}
       </Text>
       {upload.status === UploadStatus.Success && (
         <Icon style={{ color: color.Success.Main }} src={Icons.Check} size="100" />
