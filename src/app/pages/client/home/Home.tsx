@@ -265,7 +265,7 @@ export function Home() {
     if (closedCategories.has(DM_CATEGORY_ID)) {
       return Array.from(directRooms)
         .filter((roomId) => {
-          if (roomId === selectedRoomId || pinnedRooms.has(roomId)) return true;
+          if (roomId === selectedRoomId) return true;
           const notification = roomToNotifications.get(roomId);
           const total = getRoomTotalNotifications(notification);
           return total.count > 0 || unreadRooms.has(roomId);
@@ -308,7 +308,7 @@ export function Home() {
 
       return Array.from(rooms)
         .filter((roomId) => {
-          if (roomId === selectedRoomId || pinnedRooms.has(roomId)) return true;
+          if (roomId === selectedRoomId) return true;
           const notification = roomToNotifications.get(roomId);
           const total = getRoomTotalNotifications(notification);
           return total.count > 0 || unreadRooms.has(roomId);
