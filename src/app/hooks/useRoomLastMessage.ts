@@ -15,7 +15,11 @@ import { mxcToHttp } from '../../client/mxcToHttp';
 import { roomMemberContentAvatarUrl, roomMemberContentDisplayname } from '../utils/room';
 import { getMxIdLocalPart } from '../utils/matrix';
 import { getJoinRoomMemberId } from '../../client/storage/collections';
-import { EventDecryptionIdle, EventDecryptionSuccess } from '../../client/decryption';
+import {
+  EventDecryptionError,
+  EventDecryptionIdle,
+  EventDecryptionSuccess,
+} from '../../client/decryption';
 
 export interface LastMessageInfo {
   senderPrefix: string | null;
@@ -77,25 +81,35 @@ export const useRoomLastMessage = (
 
       if (type === 'm.room.encrypted') {
         const encEvent = ct.decryption.decryptableMessageEvent(roomId, event);
-        decryptionUnsubRef.current?.();
-        decryptionUnsubRef.current = encEvent.decryption.subscribe((status) => {
-          if (status instanceof EventDecryptionSuccess) {
-            extractMessageInfo(event).then((info) => {
-              if (activeRef.current) setLastMessage(info);
-            });
-          }
-        });
+        const currentDecryption = encEvent.decryption.read;
 
         let decrypted: MessageEventWithoutRoomId | undefined;
-        if (encEvent.decryption.read instanceof EventDecryptionIdle) {
-          encEvent.decrypt();
-        } else if (encEvent.decryption.read instanceof EventDecryptionSuccess) {
-          decrypted = encEvent.decryption.read.event;
+
+        if (currentDecryption instanceof EventDecryptionSuccess) {
+          decrypted = currentDecryption.event;
         } else {
-          await encEvent.decrypt();
-          if (encEvent.decryption.read instanceof EventDecryptionSuccess) {
-            decrypted = encEvent.decryption.read.event;
+          // If idle, trigger decryption in background without blocking
+          if (currentDecryption instanceof EventDecryptionIdle) {
+            encEvent.decrypt();
           }
+
+          // Subscribe once for success; unsubscribe immediately upon success or error
+          decryptionUnsubRef.current?.();
+          const unsub = encEvent.decryption.subscribe((status) => {
+            if (status instanceof EventDecryptionSuccess) {
+              unsub();
+              decryptionUnsubRef.current = undefined;
+              if (activeRef.current) {
+                extractMessageInfo(event).then((info) => {
+                  if (activeRef.current) setLastMessage(info);
+                });
+              }
+            } else if (status instanceof EventDecryptionError) {
+              unsub();
+              decryptionUnsubRef.current = undefined;
+            }
+          });
+          decryptionUnsubRef.current = unsub;
         }
 
         if (decrypted) {
@@ -158,9 +172,14 @@ export const useRoomLastMessage = (
 
   useEffect(() => {
     activeRef.current = true;
+    let lastProcessedEventId: string | undefined;
 
     const update = async () => {
       const event = ct.roomToLatestEvent.read.get(roomId);
+      if (event?.event_id === lastProcessedEventId && lastProcessedEventId !== undefined) {
+        return;
+      }
+      lastProcessedEventId = event?.event_id;
       const info = await extractMessageInfo(event);
       if (activeRef.current) {
         setLastMessage(info);
