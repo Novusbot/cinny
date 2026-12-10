@@ -10,6 +10,10 @@
 Это **форк** клиента [Cinny](https://github.com/cinnyapp/cinny) (Matrix-клиент на React) под именем **CinnyT**.
 В форк внесены UI/UX модификации под паттерны Telegram. Автор форка: Sergey Pikalov (Telegram @sfpikalov).
 
+> ⚠️ **Владелец использует не только веб-версию, но и десктопное приложение `cinny-desktop`.**
+> Любое изменение веб-клиента считается незавершённым, пока оно не проверено в десктопе.
+> После пуша в `cinny/dev` обязательно обнови submodule в `cinny-desktop`, пересобери приложение и проверь артефакты — см. §5.4.
+
 - **Текущая версия форка:** `5.0.2` (релизный тег: `v5.0.2-tg.1`)
 - **Базовый апстрим:** Cinny `v5.0.2`
 - **Ключевое архитектурное отличие v5:** Cinny v5 полностью отказался от `matrix-js-sdk` в пользу собственного SDK **Neurone** (`neurone` 0.0.11) и слоя `ClientContext` (`src/client/`). Импорт `matrix-js-sdk` в коде `src/app` и `src/client` **строго запрещён**.
@@ -182,17 +186,55 @@ npm run build    # production сборка в dist/
 ```bash
 cd /Users/spikalov/Проекты/Matrix/cinny-desktop
 npm run tauri dev       # dev-режим (веб + Tauri)
-npm run tauri build     # локальная production-сборка под macOS
+npm run tauri build     # локальная production-сборка под macOS (.app + .dmg)
 ```
+Артефакты production-сборки:
+- `src-tauri/target/release/bundle/macos/CinnyT.app`
+- `src-tauri/target/release/bundle/dmg/CinnyT_<version>_aarch64.dmg`
+
+`npm run tauri` перед запуском копирует `cinny-desktop/config.json` в `cinny/config.json`, поэтому submodule может выглядеть «грязным» — это ожидаемо, коммитить `cinny/config.json` в веб-репозиторий не нужно.
+
+### 5.4 Обязательная проверка десктопа после изменений веба
+Десктоп собирается из **submodule** `cinny-desktop/cinny`, припиненного к конкретному коммиту/тегу. Изменения, запушенные в `/Users/spikalov/Проекты/Matrix/cinny`, сами в десктоп **не попадают**.
+
+После каждого пуша в `cinny/dev`, который должен быть доступен в десктопе:
+```bash
+cd /Users/spikalov/Проекты/Matrix/cinny-desktop
+git -C cinny fetch origin dev
+git -C cinny checkout <commit-или-тег>
+npm run tauri build
+```
+Проверь, что собрались оба артефакта из §5.3. Для быстрой проверки без установщика можно собрать только `.app`:
+```bash
+npm run tauri build -- --bundles app
+```
+
+**Если `bundle_dmg.sh` упал:**
+- `.app` к этому моменту уже собран, на работу приложения ошибка не влияет — можно запускать `.app` напрямую.
+- Почти всегда причина — зависший временный образ от предыдущей попытки. Проверь и отмонтируй:
+  ```bash
+  hdiutil info | grep -Ei 'Cinny|dmg\.'
+  diskutil eject /Volumes/dmg.XXXXXX
+  rm -f src-tauri/target/release/bundle/macos/rw.*.dmg
+  ```
+- После очистки повтори `npm run tauri build`. Предупреждение `STATIC_VCRUNTIME is deprecated` относится к Windows и на macOS-сборку не влияет.
 
 ---
 
 ## 6. Синхронизация версий и релизы
 
-Версия синхронизируется в трех местах:
+Версия синхронизируется в следующих местах:
 1. `cinny/package.json` $\rightarrow$ `"version": "5.0.2"`
-2. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.2"`
-3. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.2"`
+2. `cinny-desktop/package.json` и `cinny-desktop/package-lock.json` $\rightarrow$ `"version": "5.0.2"`
+3. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.2"`
+4. `cinny-desktop/src-tauri/Cargo.lock` (обновляется через `cargo update --workspace`)
+5. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.2"`
+
+Канонический способ обновить версию десктопа (обновляет npm-версии, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` и переключает submodule на последний тег):
+```bash
+cd /Users/spikalov/Проекты/Matrix/cinny-desktop
+npm run bump 5.0.2
+```
 
 Теги форка веба используют суффикс `-tg.N`:
 - `v5.0.2-tg.1`
@@ -213,5 +255,13 @@ npm run tauri build     # локальная production-сборка под macO
    git commit -m "chore: запинить submodule cinny на v5.0.2-tg.1"
    git push origin dev
    ```
-4. Собрать локально macOS-десктоп: `npm run tauri build`.
+4. Собрать локально macOS-десктоп: `npm run tauri build` и убедиться, что собрались и `.app`, и `.dmg` (§5.3–5.4).
 5. Для сборки Windows-установщика коллег: GitHub Actions $\rightarrow$ **Windows build** $\rightarrow$ **Run workflow** вручную.
+
+### Definition of Done для изменений веб-клиента:
+- [ ] `./scripts/check-fork.sh` проходит полностью.
+- [ ] Изменение проверено в веб-версии (`npm start`).
+- [ ] Изменение запушено в `cinny/dev`.
+- [ ] Submodule в `cinny-desktop` обновлён на этот коммит/тег.
+- [ ] `npm run tauri build` успешен, `.app` и `.dmg` собраны.
+- [ ] Изменение проверено в запущенном десктопном приложении, а не только в браузере.
