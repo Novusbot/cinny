@@ -10,9 +10,9 @@
 Это **форк** клиента [Cinny](https://github.com/cinnyapp/cinny) (Matrix-клиент на React) под именем **CinnyT**.
 В форк внесены UI/UX модификации под паттерны Telegram. Автор форка: Sergey Pikalov (Telegram @sfpikalov).
 
-- **Текущая версия форка:** `5.0.1` (релизный тег: `v5.0.1-tg.1`)
-- **Базовый апстрим:** Cinny `v5.0.1`
-- **Ключевое архитектурное отличие v5:** Cinny v5 полностью отказался от `matrix-js-sdk` в пользу собственного SDK **Neurone** (`neurone` 0.0.9) и слоя `ClientContext` (`src/client/`). Импорт `matrix-js-sdk` в коде `src/app` и `src/client` **строго запрещён**.
+- **Текущая версия форка:** `5.0.2` (релизный тег: `v5.0.2-tg.1`)
+- **Базовый апстрим:** Cinny `v5.0.2`
+- **Ключевое архитектурное отличие v5:** Cinny v5 полностью отказался от `matrix-js-sdk` в пользу собственного SDK **Neurone** (`neurone` 0.0.11) и слоя `ClientContext` (`src/client/`). Импорт `matrix-js-sdk` в коде `src/app` и `src/client` **строго запрещён**.
 
 Полный список изменений документирован в:
 - `CINNY_TG_MOD_CHANGELOG.md`
@@ -39,7 +39,7 @@
 | Путь | `cinny-desktop/cinny` |
 | URL | `https://github.com/Novusbot/cinny.git` |
 | Ветка | `dev` |
-| Состояние | запинен на тег форка (например `v5.0.1-tg.1`) |
+| Состояние | запинен на тег форка (например `v5.0.2-tg.1`) |
 
 Обновить submodule до свежего состояния:
 ```bash
@@ -190,27 +190,27 @@ npm run tauri build     # локальная production-сборка под macO
 ## 6. Синхронизация версий и релизы
 
 Версия синхронизируется в трех местах:
-1. `cinny/package.json` $\rightarrow$ `"version": "5.0.1"`
-2. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.1"`
-3. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.1"`
+1. `cinny/package.json` $\rightarrow$ `"version": "5.0.2"`
+2. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.2"`
+3. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.2"`
 
 Теги форка веба используют суффикс `-tg.N`:
-- `v5.0.1-tg.1`
+- `v5.0.2-tg.1`
 
 ### Порядок публикации обновления:
 1. В репозитории `cinny` зафиксировать изменения на ветке `dev`.
 2. Запушить `dev` и тег в origin:
    ```bash
    git push origin dev
-   git push origin v5.0.1-tg.1
+   git push origin v5.0.2-tg.1
    ```
 3. В репозитории `cinny-desktop` обновить submodule:
    ```bash
    cd /Users/spikalov/Проекты/Matrix/cinny-desktop
    git -C cinny fetch origin --tags
-   git -C cinny checkout v5.0.1-tg.1
+   git -C cinny checkout v5.0.2-tg.1
    git add cinny
-   git commit -m "chore: запинить submodule cinny на v5.0.1-tg.1"
+   git commit -m "chore: запинить submodule cinny на v5.0.2-tg.1"
    git push origin dev
    ```
 4. Собрать локально macOS-десктоп: `npm run tauri build`.
