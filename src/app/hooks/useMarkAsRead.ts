@@ -9,6 +9,7 @@ Please see LICENSE file in root of repository for full details.
 
 import { useCallback } from 'react';
 import { useSetAtom } from 'jotai';
+import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 import { useClient } from './useClient';
 import { getReadReceiptId, getUnreadThreadNotificationId } from '../../client/storage/collections';
 import { ThreadId } from '../../types/matrix/room';
@@ -39,6 +40,39 @@ const getLatestTimelineEvent = (ct: ClientContext, roomId: string, threadId?: st
   }
 
   return undefined;
+};
+
+/**
+ * Threads have their own read receipts, so marking the room as read is not enough
+ * to clear the unread state of a room whose latest activity happened in a thread.
+ * Mark every unread thread of the room (and the thread of the latest event) as read.
+ */
+const markRoomThreadsAsRead = async (
+  ct: ClientContext,
+  roomId: string,
+  receiptType: 'm.read' | 'm.read.private',
+  latestEvent?: MessageEventWithoutRoomId
+) => {
+  const threadIds = new Set<string>();
+
+  ct.threadNotifications.read.forEach((n) => {
+    if (n.roomId === roomId && getTotalCount(n.unread) > 0) {
+      threadIds.add(n.threadId);
+    }
+  });
+
+  const latestThreadId = latestEvent ? getThreadId(latestEvent) : undefined;
+  if (latestThreadId) threadIds.add(latestThreadId);
+
+  await Promise.all(
+    Array.from(threadIds).map(async (tId) => {
+      const threadLatestEvent = getLatestTimelineEvent(ct, roomId, tId);
+      await ct.storage.unreadThreadNotifications.write.delete(
+        getUnreadThreadNotificationId(roomId, tId)
+      );
+      await ct.readMarker.markAsRead(roomId, receiptType, threadLatestEvent?.event_id, tId);
+    })
+  );
 };
 
 export const useMarkAsRead = (roomId: string, threadId?: string) => {
@@ -78,6 +112,8 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
     // and we have latest read markers.
     if (ct.firstSync.read) return;
 
+    const receiptType = hideActivity ? 'm.read.private' : 'm.read';
+
     if (!threadId) {
       setMarkedRooms((prev) => {
         if (!prev.has(roomId)) return prev;
@@ -99,27 +135,22 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
 
     if (count > 0) {
       await clearNotificationCount();
-      await ct.readMarker.markAsRead(
-        roomId,
-        hideActivity ? 'm.read.private' : 'm.read',
-        latestEvent?.event_id,
-        threadId
-      );
     }
 
     const receiptId = getReadReceiptId(roomId, ct.session.userId, threadId ?? ThreadId.Main);
     const receipt = ct.userReadReceipt.read.find((r) => r.id === receiptId);
+    const hasUnread =
+      !receipt || !latestEvent || ReadMarker.hasUnread(receipt, latestEvent, ct.session.userId);
 
-    if (receipt && latestEvent && !ReadMarker.hasUnread(receipt, latestEvent, ct.session.userId)) {
-      return;
+    if (hasUnread || count > 0) {
+      await ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id, threadId);
     }
 
-    await ct.readMarker.markAsRead(
-      roomId,
-      hideActivity ? 'm.read.private' : 'm.read',
-      latestEvent?.event_id,
-      threadId
-    );
+    // Room-level mark as read must also clear thread read receipts,
+    // otherwise the room stays unread until every thread is opened.
+    if (!threadId) {
+      await markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+    }
   }, [ct, roomId, threadId, clearNotificationCount, hideActivity, setMarkedRooms]);
 
   return markAsRead;
@@ -143,39 +174,29 @@ export const useMarkMultipleRoomsAsRead = (
 
     rooms.forEach((roomId) => {
       setRoomMarkedUnread(ct, roomId, false);
+      const receiptType = hideActivity ? 'm.read.private' : 'm.read';
+      const latestEvent = getLatestTimelineEvent(ct, roomId);
       const n = roomToNotifications.get(roomId);
+
       if (n) {
-        Array.from(n?.threads.entries()).forEach(([tId, tN]) => {
-          if (getTotalCount(tN) > 0) {
-            const latestEvent = getLatestTimelineEvent(ct, roomId, tId);
-            ct.readMarker.markAsRead(
-              roomId,
-              hideActivity ? 'm.read.private' : 'm.read',
-              latestEvent?.event_id,
-              tId
-            );
-          }
-        });
-        if (getTotalCount(n) > 0) {
-          const latestEvent = getLatestTimelineEvent(ct, roomId);
-          ct.readMarker.markAsRead(
-            roomId,
-            hideActivity ? 'm.read.private' : 'm.read',
-            latestEvent?.event_id
-          );
+        const hasMainNotifications = getTotalCount(n) > 0;
+        const isUnread = unreadRooms.has(roomId);
+
+        if (hasMainNotifications || isUnread) {
+          ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
+        }
+        if (isUnread || n.threads.size > 0) {
+          markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
         }
         return;
       }
+
       if (unreadRooms.has(roomId)) {
-        const latestEvent = getLatestTimelineEvent(ct, roomId);
-        ct.readMarker.markAsRead(
-          roomId,
-          hideActivity ? 'm.read.private' : 'm.read',
-          latestEvent?.event_id
-        );
+        ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
+        markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
       }
     });
-  }, [ct, rooms, roomToNotifications, unreadRooms, hideActivity]);
+  }, [ct, rooms, roomToNotifications, unreadRooms, hideActivity, setMarkedRooms]);
 
   return markAsRead;
 };
