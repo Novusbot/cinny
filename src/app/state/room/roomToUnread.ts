@@ -56,9 +56,13 @@ export const useBindUnreadRoomsAtom = (ct: ClientContext, unreadRooms: typeof un
       // Server keeps unread counters per room and per thread until the
       // corresponding receipt is sent. Any of them means the room is unread,
       // even if the latest timeline event itself has already been read.
+      // For threads, mere presence of an entry means the server still has
+      // unread push actions in that thread: notification_count and
+      // highlight_count can both be 0 while unread_count is still > 0, and
+      // unread_count is not included in the sync response.
       const hasUnreadNotifications =
         notifications.some((n) => n.id === roomId && hasUnreadCount(n.unread)) ||
-        threadNotifications.some((n) => n.roomId === roomId && hasUnreadCount(n.unread));
+        threadNotifications.some((n) => n.roomId === roomId);
 
       if (hasUnreadNotifications) {
         unreads.add(roomId);

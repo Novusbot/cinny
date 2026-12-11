@@ -70,9 +70,35 @@ const markRoomThreadsAsRead = async (
 ) => {
   const threadIds = new Set<string>();
 
+  // The server lists a thread in unread_thread_notifications whenever it
+  // still has unread push actions for it, even if both notification_count
+  // and highlight_count are 0 (unread_count is not sent in sync). Presence
+  // of an entry therefore means "this thread still needs a receipt", so do
+  // not filter by notification/highlight counts here.
   ct.threadNotifications.read.forEach((n) => {
-    if (n.roomId === roomId && getTotalCount(n.unread) > 0) {
+    if (n.roomId === roomId) {
       threadIds.add(n.threadId);
+    }
+  });
+
+  // Also include threads registered on the loaded room timeline that are
+  // still unread by their local thread receipt. Such a thread can be unread
+  // even when the server sends no thread-notification entry for it (for
+  // example in quiet rooms). Already-read threads are skipped so that
+  // marking a room does not re-send receipts for every known thread.
+  const roomTimeline = ct.roomToTimeline.read.get(roomId);
+  roomTimeline?.threads.read.forEach((threadTimeline, threadId) => {
+    const batch = threadTimeline.batch.read;
+    if (!batch || batch.next.token) return;
+
+    const { events } = batch.messages;
+    const lastEvent = events[events.length - 1];
+    if (!lastEvent) return;
+
+    const receiptId = getReadReceiptId(roomId, ct.session.userId, threadId);
+    const receipt = ct.userReadReceipt.read.find((r) => r.id === receiptId);
+    if (!receipt || ReadMarker.hasUnread(receipt, lastEvent, ct.session.userId)) {
+      threadIds.add(threadId);
     }
   });
 

@@ -119,11 +119,16 @@ export class ReadMarker {
     if (err) return undefined;
 
     if (!threadId) {
-      for (let i = result.chunk.length - 1; i >= 0; i -= 1) {
-        const event = result.chunk[i];
-        if (event && !getThreadRootId(event)) return event.event_id;
-      }
-      return undefined;
+      // Do not rely on chunk ordering here: pick the newest main-timeline
+      // event by timestamp in the fetched page.
+      let latestMainEvent: MessageEventWithoutRoomId | undefined;
+      result.chunk.forEach((event) => {
+        if (!event || getThreadRootId(event)) return;
+        if (!latestMainEvent || event.origin_server_ts > latestMainEvent.origin_server_ts) {
+          latestMainEvent = event;
+        }
+      });
+      return latestMainEvent?.event_id;
     }
 
     const latestEvent = result.chunk.pop();
