@@ -22,6 +22,7 @@ import { Storage } from './storage';
 import { getReadReceiptId, ReadReceiptObject } from './storage/collections';
 import { ThreadId } from '../types/matrix/room';
 import { RelationType } from '../types/matrix/common';
+import { readDebug } from '../util/readDebug';
 
 export class ReadMarker {
   private readonly queue = new AsyncTaskQueue();
@@ -53,16 +54,30 @@ export class ReadMarker {
     eventId?: string,
     threadId?: string
   ): Promise<void> {
+    readDebug('ReadMarker.read:start', { roomId, receiptType, eventId, threadId });
+
     const retrier = new MatrixRequestRetrier(sleep);
 
     // clear locally, sending thread event receipt with "main" as threadId errors.
     if (eventId) await this.updateStore(roomId, receiptType, eventId, threadId);
 
-    const [, latestEventId] = await to(this.fetchTrueLatestEventId(roomId, threadId));
+    const [fetchErr, latestEventId] = await to(this.fetchTrueLatestEventId(roomId, threadId));
 
     const targetEventId = latestEventId ?? eventId;
 
-    if (!targetEventId) return;
+    readDebug('ReadMarker.read:target', {
+      roomId,
+      threadId,
+      eventId,
+      latestEventId,
+      fetchError: fetchErr ? String(fetchErr) : undefined,
+      targetEventId,
+    });
+
+    if (!targetEventId) {
+      readDebug('ReadMarker.read:abort-no-target', { roomId, threadId });
+      return;
+    }
 
     const endpoint = postReceiptEventId({
       pathParams: { roomId, receiptType, eventId: targetEventId },
@@ -71,10 +86,28 @@ export class ReadMarker {
       },
     });
 
-    const response = await retrier.execute(() => this.request(endpoint));
-    const [err] = await parseMatrixResp<PostReceiptEventIdOK>(response);
-    if (err) {
-      throw err.data.error ?? err.data.errcode ?? 'Unknown Error';
+    try {
+      const response = await retrier.execute(() => this.request(endpoint));
+      const [err] = await parseMatrixResp<PostReceiptEventIdOK>(response);
+      if (err) {
+        readDebug('ReadMarker.read:server-error', {
+          roomId,
+          threadId,
+          targetEventId,
+          error: err.data.error ?? err.data.errcode ?? 'Unknown Error',
+        });
+        throw err.data.error ?? err.data.errcode ?? 'Unknown Error';
+      }
+      readDebug('ReadMarker.read:sent', { roomId, threadId, targetEventId, receiptType });
+    } catch (error) {
+      readDebug('ReadMarker.read:failed', {
+        roomId,
+        threadId,
+        targetEventId,
+        receiptType,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
     }
   }
 

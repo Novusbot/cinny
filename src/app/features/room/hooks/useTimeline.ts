@@ -43,6 +43,7 @@ import { useRoom } from '../../../hooks/useRoom';
 import { useOpenUserRoomProfile } from '../../../state/hooks/userRoomProfile';
 import { useSpaceOptionally } from '../../../hooks/useSpace';
 import { useRoomMembersAPI } from '../../../hooks/useRoomMembers';
+import { readDebug } from '../../../../util/readDebug';
 import { useClient } from '../../../hooks/useClient';
 import { createMentionElement, isEmptyEditor, moveCursor } from '../../../components/editor';
 import { inSameDay, minuteDifference } from '../../../utils/time';
@@ -340,6 +341,7 @@ export const useAtBottomToggle = (
         if (!targetEntry) return;
 
         const atBottom = targetEntry.isIntersecting && atLiveEnd;
+        readDebug('atBottom:publish', { atBottom, isIntersecting: targetEntry.isIntersecting });
         atBottomObservable.publish(AT_BOTTOM_KEY, atBottom);
 
         // set to false with delay
@@ -399,6 +401,7 @@ export const useNewDividerVisiblity = (getScrollElement: () => HTMLElement | nul
     useCallback((entries) => {
       const target = entries.find((t) => t.isIntersecting);
       const intersect = target?.isIntersecting ?? false;
+      readDebug('newDivider:visibility', { intersect, entries: entries.length });
       setNewDividerVisibility(intersect);
     }, []),
     useCallback(
@@ -412,6 +415,7 @@ export const useNewDividerVisiblity = (getScrollElement: () => HTMLElement | nul
 
   const observeNewDivider = useCallback(
     (element: HTMLElement | null) => {
+      readDebug('newDivider:observe', { hasElement: !!element });
       setNewDividerVisibility(false);
       observer?.disconnect();
       if (element) {
@@ -436,9 +440,18 @@ export const useAutoMarkAsRead = (
   const alive = useAlive();
 
   const autoMarkAsRead = useCallback(() => {
+    const markerTs = markerTsRef.current;
+    const dividerTs = lastDividerVisibleTs.current;
+    readDebug('autoMarkAsRead:called', {
+      alive: alive(),
+      atBottom: atBottomObservable.read,
+      markerTs,
+      dividerTs,
+      equal: markerTs === dividerTs,
+    });
     if (!alive()) return;
     if (!atBottomObservable.read) return;
-    if (markerTsRef.current === lastDividerVisibleTs.current) {
+    if (markerTs === dividerTs) {
       markAsRead();
     }
   }, [atBottomObservable, markerTsRef, lastDividerVisibleTs, markAsRead, alive]);

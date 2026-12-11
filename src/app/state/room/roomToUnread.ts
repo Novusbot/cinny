@@ -8,7 +8,7 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import { atom, useAtomValue, useSetAtom } from 'jotai';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { UnreadNotificationCounts } from 'neurone/lib/api/types';
 import { ThreadId } from '../../../types/matrix/room';
 import { useObservableValue, useObservableValueListener } from '../../hooks/useObservableValue';
@@ -19,6 +19,7 @@ import { useRoomsNotificationPreferencesContext } from '../../hooks/useRoomsNoti
 import { getThreadId } from '../../utils/room';
 import { getTotalCount } from '../hooks/roomNotifications';
 import { markedUnreadRoomsAtom } from './markedUnread';
+import { readDebug } from '../../../util/readDebug';
 
 export const unreadRoomsAtom = atom<Set<string>>(new Set<string>());
 
@@ -33,6 +34,7 @@ export const useBindUnreadRoomsAtom = (ct: ClientContext, unreadRooms: typeof un
   const roomsNotificationPreferences = useRoomsNotificationPreferencesContext();
   const spaceRooms = useObservableValue(ct.spaceRooms);
   const markedUnreadRooms = useAtomValue(markedUnreadRoomsAtom);
+  const prevUnreadsRef = useRef<Set<string>>(new Set());
 
   const proccessUnread = useCallback(() => {
     const unreads = new Set<string>();
@@ -98,6 +100,14 @@ export const useBindUnreadRoomsAtom = (ct: ClientContext, unreadRooms: typeof un
         unreads.add(roomId);
       }
     });
+
+    const prevUnreads = prevUnreadsRef.current;
+    const added = Array.from(unreads).filter((roomId) => !prevUnreads.has(roomId));
+    const removed = Array.from(prevUnreads).filter((roomId) => !unreads.has(roomId));
+    if (added.length > 0 || removed.length > 0) {
+      readDebug('roomToUnread:changed', { added, removed, size: unreads.size });
+      prevUnreadsRef.current = unreads;
+    }
 
     setUnreadRooms(unreads);
   }, [

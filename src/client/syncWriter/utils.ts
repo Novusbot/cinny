@@ -53,6 +53,7 @@ import {
 import { ThreadId } from '../../types/matrix/room';
 import { getLatestEventSyncFilter } from '../filter';
 import { redacted, replacement } from '../room/relations';
+import { readDebug } from '../../util/readDebug';
 
 export const writeAccountData = async (
   ct: ClientContext,
@@ -341,6 +342,20 @@ export const writeReadReceipt = async (
     });
   });
 
+  const threadReceipts = readReceiptObjects.filter(
+    (r) => r.threadId !== ThreadId.Main && r.userId === ct.session.userId
+  );
+  if (threadReceipts.length > 0) {
+    readDebug('sync:threadReceipts', {
+      receipts: threadReceipts.map((r) => ({
+        roomId: r.roomId,
+        threadId: r.threadId,
+        eventId: r.eventId,
+        ts: r.ts,
+      })),
+    });
+  }
+
   await ct.storage.readReceipt.write.putMultiple(readReceiptObjects);
 };
 
@@ -380,10 +395,14 @@ export const writeUnreadNotifications = async (
   });
 
   if (roomsToDelete.length > 0) {
+    readDebug('sync:roomNotifications:delete', { rooms: roomsToDelete });
     await ct.storage.unreadNotifications.write.deleteMultiple(roomsToDelete);
   }
 
   if (unreadNotificationsObjects.length > 0) {
+    readDebug('sync:roomNotifications:put', {
+      rooms: unreadNotificationsObjects.map((n) => ({ roomId: n.id, unread: n.unread })),
+    });
     await ct.storage.unreadNotifications.write.putMultiple(unreadNotificationsObjects);
   }
 };
@@ -426,6 +445,19 @@ export const writeUnreadThreadNotifications = async (
   const toRemoveKeys = notificationsToRemove.map((n) =>
     getUnreadThreadNotificationId(n.roomId, n.threadId)
   );
+  if (notificationsToRemove.length > 0 || unreadThreadNotificationsObjects.length > 0) {
+    readDebug('sync:threadNotifications', {
+      fromServer: unreadThreadNotificationsObjects.map((n) => ({
+        roomId: n.roomId,
+        threadId: n.threadId,
+        unread: n.unread,
+      })),
+      removedLocally: notificationsToRemove.map((n) => ({
+        roomId: n.roomId,
+        threadId: n.threadId,
+      })),
+    });
+  }
   if (toRemoveKeys.length > 0) {
     await ct.storage.unreadThreadNotifications.write.deleteMultiple(toRemoveKeys);
   }

@@ -96,6 +96,7 @@ import { useSendReaction } from './hooks/useSendReaction';
 import { useWindowFocus } from '../../hooks/useWindowFocus';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useRoomNavigate } from '../../hooks/useRoomNavigate';
+import { readDebug } from '../../../util/readDebug';
 
 type RoomTimelineProps = {
   eventId?: string;
@@ -214,6 +215,17 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
   if (newDividerVisible) {
     lastDividerVisibleTs.current = markerTs;
   }
+
+  useEffect(() => {
+    readDebug('RoomTimeline:dividerState', {
+      roomId,
+      newDividerVisible,
+      markerTs,
+      markerTsRef: markerTsRef.current,
+      dividerTs: lastDividerVisibleTs.current,
+      readReceiptTs: readReceipt?.ts,
+    });
+  }, [roomId, newDividerVisible, markerTs, markerTsRef, lastDividerVisibleTs, readReceipt?.ts]);
 
   const autoMarkAsRead = useAutoMarkAsRead(
     atBottomObservable,

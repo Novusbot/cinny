@@ -21,6 +21,7 @@ import { getTotalCount } from '../state/hooks/roomNotifications';
 import { getThreadId } from '../utils/room';
 import { markedUnreadRoomsAtom } from '../state/room/markedUnread';
 import { setRoomMarkedUnread } from '../utils/markedUnread';
+import { readDebug } from '../../util/readDebug';
 
 const getLatestTimelineEvent = (ct: ClientContext, roomId: string, threadId?: string) => {
   if (!threadId) return ct.roomToLatestEvent.read.get(roomId);
@@ -64,13 +65,35 @@ const markRoomThreadsAsRead = async (
   const latestThreadId = latestEvent ? getThreadId(latestEvent) : undefined;
   if (latestThreadId) threadIds.add(latestThreadId);
 
+  readDebug('markRoomThreadsAsRead:start', {
+    roomId,
+    latestEventId: latestEvent?.event_id,
+    latestThreadId,
+    threadIds: Array.from(threadIds),
+  });
+
   await Promise.all(
     Array.from(threadIds).map(async (tId) => {
       const threadLatestEvent = getLatestTimelineEvent(ct, roomId, tId);
-      await ct.storage.unreadThreadNotifications.write.delete(
-        getUnreadThreadNotificationId(roomId, tId)
-      );
-      await ct.readMarker.markAsRead(roomId, receiptType, threadLatestEvent?.event_id, tId);
+      readDebug('markRoomThreadsAsRead:thread', {
+        roomId,
+        threadId: tId,
+        threadLatestEventId: threadLatestEvent?.event_id,
+      });
+      try {
+        await ct.storage.unreadThreadNotifications.write.delete(
+          getUnreadThreadNotificationId(roomId, tId)
+        );
+        await ct.readMarker.markAsRead(roomId, receiptType, threadLatestEvent?.event_id, tId);
+        readDebug('markRoomThreadsAsRead:thread-done', { roomId, threadId: tId });
+      } catch (error) {
+        readDebug('markRoomThreadsAsRead:thread-failed', {
+          roomId,
+          threadId: tId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
     })
   );
 };
@@ -110,9 +133,13 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
   const markAsRead = useCallback(async () => {
     // do not mark as read until first sync is complete
     // and we have latest read markers.
-    if (ct.firstSync.read) return;
+    if (ct.firstSync.read) {
+      readDebug('markAsRead:skip-first-sync', { roomId, threadId });
+      return;
+    }
 
     const receiptType = hideActivity ? 'm.read.private' : 'm.read';
+    readDebug('markAsRead:call', { roomId, threadId, receiptType });
 
     if (!threadId) {
       setMarkedRooms((prev) => {
@@ -133,17 +160,32 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
 
     const count = notification?.unread.notification_count ?? 0;
 
-    if (count > 0) {
-      await clearNotificationCount();
-    }
-
     const receiptId = getReadReceiptId(roomId, ct.session.userId, threadId ?? ThreadId.Main);
     const receipt = ct.userReadReceipt.read.find((r) => r.id === receiptId);
     const hasUnread =
       !receipt || !latestEvent || ReadMarker.hasUnread(receipt, latestEvent, ct.session.userId);
 
+    readDebug('markAsRead:state', {
+      roomId,
+      threadId,
+      latestEventId: latestEvent?.event_id,
+      latestEventTs: latestEvent?.origin_server_ts,
+      latestEventThreadId: latestEvent ? getThreadId(latestEvent) : undefined,
+      notificationCount: count,
+      receiptEventId: receipt?.eventId,
+      receiptTs: receipt?.ts,
+      hasUnread,
+    });
+
+    if (count > 0) {
+      await clearNotificationCount();
+    }
+
     if (hasUnread || count > 0) {
+      readDebug('markAsRead:send-main', { roomId, threadId });
       await ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id, threadId);
+    } else {
+      readDebug('markAsRead:skip-main', { roomId, threadId });
     }
 
     // Room-level mark as read must also clear thread read receipts,
@@ -151,6 +193,7 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
     if (!threadId) {
       await markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
     }
+    readDebug('markAsRead:done', { roomId, threadId });
   }, [ct, roomId, threadId, clearNotificationCount, hideActivity, setMarkedRooms]);
 
   return markAsRead;
@@ -178,22 +221,47 @@ export const useMarkMultipleRoomsAsRead = (
       const latestEvent = getLatestTimelineEvent(ct, roomId);
       const n = roomToNotifications.get(roomId);
 
+      readDebug('markMultipleAsRead:room', {
+        roomId,
+        latestEventId: latestEvent?.event_id,
+        hasNotifications: !!n,
+        isUnread: unreadRooms.has(roomId),
+        threads: n ? Array.from(n.threads.keys()) : [],
+      });
+
+      const sendMain = () => {
+        ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id).catch((error) => {
+          readDebug('markMultipleAsRead:main-failed', {
+            roomId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      };
+      const sendThreads = () => {
+        markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent).catch((error) => {
+          readDebug('markMultipleAsRead:threads-failed', {
+            roomId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      };
+
       if (n) {
         const hasMainNotifications = getTotalCount(n) > 0;
         const isUnread = unreadRooms.has(roomId);
 
         if (hasMainNotifications || isUnread) {
-          ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
+          sendMain();
         }
         if (isUnread || n.threads.size > 0) {
-          markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+          sendThreads();
         }
         return;
       }
 
       if (unreadRooms.has(roomId)) {
-        ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
-        markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+        sendMain();
+        sendThreads();
       }
     });
   }, [ct, rooms, roomToNotifications, unreadRooms, hideActivity, setMarkedRooms]);

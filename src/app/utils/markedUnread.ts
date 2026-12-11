@@ -3,9 +3,10 @@ Cinny Project
 SPDX-License-Identifier: AGPL-3.0-only
 */
 
+import { putRoomAccountData } from 'neurone/lib/api/matrix/client/v3/user/roomAccountData';
 import { ClientContext } from '../../client/context';
 import { getJoinAccountDataId } from '../../client/storage/collections';
-import { putRoomAccountData } from 'neurone/lib/api/matrix/client/v3/user/roomAccountData';
+import { readDebug } from '../../util/readDebug';
 
 export const MARKED_UNREAD_EVENT_TYPE = 'm.marked_unread';
 
@@ -29,6 +30,7 @@ export const setRoomMarkedUnread = async (
   unread: boolean
 ): Promise<void> => {
   const id = getJoinAccountDataId(roomId, MARKED_UNREAD_EVENT_TYPE);
+  readDebug('markedUnread:set', { roomId, unread });
   if (unread) {
     await ct.storage.joinAccountData.write.put({
       id,
