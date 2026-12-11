@@ -30,7 +30,6 @@ import {
   Spinner,
   ProgressBar,
 } from 'folds';
-import FileSaver from 'file-saver';
 import { BackupManager } from 'neurone/lib/crypto/machine/backup';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import {
@@ -63,6 +62,7 @@ import { useClient } from '../hooks/useClient';
 import { getMxIdLocalPart, getMxIdServer } from '../utils/matrix';
 import { AccountDataType } from '../../types/matrix/accountData';
 import { useAlive } from '../hooks/useAlive';
+import { downloadBlob } from '../utils/downloadBlob';
 
 type SetupProgressChecklist = {
   bootstrapCrossSinging?: boolean;
@@ -370,14 +370,14 @@ function RecoveryKeyDisplay({ recoveryKey }: RecoveryKeyDisplayProps) {
     copyToClipboard(recoveryKey);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const username = getMxIdLocalPart(ct.session.userId);
     const servername = getMxIdServer(ct.session.userId);
 
     const blob = new Blob([recoveryKey], {
       type: 'text/plain;charset=us-ascii',
     });
-    FileSaver.saveAs(blob, `Recovery Key - ${username} (${servername}).txt`);
+    await downloadBlob(blob, `Recovery Key - ${username} (${servername}).txt`);
   };
 
   const safeToDisplayKey = show ? recoveryKey : recoveryKey.replace(/[^\s]/g, '*');

@@ -9,7 +9,6 @@ Please see LICENSE file in root of repository for full details.
 
 import React, { FormEventHandler, useCallback, useEffect, useState } from 'react';
 import { Box, Button, color, Icon, Icons, Spinner, Text, toRem } from 'folds';
-import FileSaver from 'file-saver';
 import { RoomKeys } from 'neurone/lib/crypto/machine';
 import { SequenceCard } from '../../../components/sequence-card';
 import { SettingTile } from '../../../components/setting-tile';
@@ -22,6 +21,7 @@ import { useFilePicker } from '../../../hooks/useFilePicker';
 import { useClient } from '../../../hooks/useClient';
 import { getMxIdLocalPart, getMxIdServer } from '../../../utils/matrix';
 import { formatFileTimestamp } from '../../../utils/time';
+import { downloadBlob } from '../../../utils/downloadBlob';
 
 function ExportKeys() {
   const ct = useClient();
@@ -42,7 +42,7 @@ function ExportKeys() {
 
         const username = getMxIdLocalPart(ct.session.userId);
         const server = getMxIdServer(ct.session.userId);
-        FileSaver.saveAs(
+        await downloadBlob(
           blob,
           `Keys Bakup - ${username} (${server}) - ${formatFileTimestamp(now)}.txt`
         );

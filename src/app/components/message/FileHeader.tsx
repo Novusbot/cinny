@@ -10,13 +10,13 @@ Please see LICENSE file in root of repository for full details.
 import { Badge, Box, Icon, IconButton, Icons, Spinner, Text, as, toRem } from 'folds';
 import React, { ReactNode, useCallback } from 'react';
 import { EncryptedAttachmentInfo } from 'browser-encrypt-attachment';
-import FileSaver from 'file-saver';
 import { mimeTypeToExt } from '../../utils/mimeTypes';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
 import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 import { decryptFile, downloadEncryptedMedia, downloadMedia } from '../../utils/matrix';
 import { useClient } from '../../hooks/useClient';
 import { mxcToHttp } from '../../../client/mxcToHttp';
+import { downloadBlob } from '../../utils/downloadBlob';
 
 const badgeStyles = { maxWidth: toRem(100) };
 
@@ -39,9 +39,8 @@ export function FileDownloadButton({ filename, url, mimeType, encInfo }: FileDow
           )
         : await downloadMedia(mediaUrl);
 
-      const fileURL = URL.createObjectURL(fileContent);
-      FileSaver.saveAs(fileURL, filename);
-      return fileURL;
+      await downloadBlob(fileContent, filename);
+      return fileContent;
     }, [ct, url, useAuthentication, mimeType, encInfo, filename])
   );
 

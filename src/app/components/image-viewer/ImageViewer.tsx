@@ -9,13 +9,13 @@ Please see LICENSE file in root of repository for full details.
 
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions */
 import React from 'react';
-import FileSaver from 'file-saver';
 import classNames from 'classnames';
 import { Box, Chip, Header, Icon, IconButton, Icons, Text, as } from 'folds';
 import * as css from './ImageViewer.css';
 import { useZoom } from '../../hooks/useZoom';
 import { usePan } from '../../hooks/usePan';
 import { downloadMedia } from '../../utils/matrix';
+import { downloadBlob } from '../../utils/downloadBlob';
 
 export type ImageViewerProps = {
   alt: string;
@@ -30,7 +30,7 @@ export const ImageViewer = as<'div', ImageViewerProps>(
 
     const handleDownload = async () => {
       const fileContent = await downloadMedia(src);
-      FileSaver.saveAs(fileContent, alt);
+      await downloadBlob(fileContent, alt);
     };
 
     return (

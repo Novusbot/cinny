@@ -22,7 +22,6 @@ import {
   Tooltip,
   TooltipProvider,
 } from 'folds';
-import FileSaver from 'file-saver';
 import { EncryptedAttachmentInfo } from 'browser-encrypt-attachment';
 import FocusTrap from 'focus-trap-react';
 import { IFileInfo } from '../../../../types/matrix/common';
@@ -40,6 +39,7 @@ import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
 import { ModalWide } from '../../../styles/Modal.css';
 import { useClient } from '../../../hooks/useClient';
 import { mxcToHttp } from '../../../../client/mxcToHttp';
+import { downloadBlob } from '../../../utils/downloadBlob';
 import { TextViewer } from '../../text-viewer';
 import { PdfViewer } from '../../Pdf-viewer';
 
@@ -259,9 +259,8 @@ export function DownloadFile({ body, mimeType, url, info, encInfo }: DownloadFil
           )
         : await downloadMedia(mediaUrl);
 
-      const fileURL = URL.createObjectURL(fileContent);
-      FileSaver.saveAs(fileURL, body);
-      return fileURL;
+      await downloadBlob(fileContent, body);
+      return fileContent;
     }, [ct, url, useAuthentication, mimeType, encInfo, body])
   );
 
@@ -275,7 +274,7 @@ export function DownloadFile({ body, mimeType, url, info, encInfo }: DownloadFil
       size="400"
       onClick={() =>
         downloadState.status === AsyncStatus.Success
-          ? FileSaver.saveAs(downloadState.data, body)
+          ? downloadBlob(downloadState.data, body)
           : download()
       }
       disabled={downloadState.status === AsyncStatus.Loading}
