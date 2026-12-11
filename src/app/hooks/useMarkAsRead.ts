@@ -42,6 +42,21 @@ const getLatestTimelineEvent = (ct: ClientContext, roomId: string, threadId?: st
   return undefined;
 };
 
+const getLatestMainTimelineEvent = (ct: ClientContext, roomId: string) => {
+  const timeline = ct.roomToTimeline.read.get(roomId);
+  const batch = timeline?.batch.read;
+  if (batch && !batch.next.token) {
+    const { events } = batch.messages;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (!getThreadId(events[i])) return events[i];
+    }
+    return undefined;
+  }
+
+  const roomLatest = ct.roomToLatestEvent.read.get(roomId);
+  return roomLatest && !getThreadId(roomLatest) ? roomLatest : undefined;
+};
+
 /**
  * Threads have their own read receipts, so marking the room as read is not enough
  * to clear the unread state of a room whose latest activity happened in a thread.
@@ -64,13 +79,13 @@ const markRoomThreadsAsRead = async (
   const latestThreadId = latestEvent ? getThreadId(latestEvent) : undefined;
   if (latestThreadId) threadIds.add(latestThreadId);
 
-  await Promise.all(
+  await Promise.allSettled(
     Array.from(threadIds).map(async (tId) => {
       const threadLatestEvent = getLatestTimelineEvent(ct, roomId, tId);
+      await ct.readMarker.markAsRead(roomId, receiptType, threadLatestEvent?.event_id, tId);
       await ct.storage.unreadThreadNotifications.write.delete(
         getUnreadThreadNotificationId(roomId, tId)
       );
-      await ct.readMarker.markAsRead(roomId, receiptType, threadLatestEvent?.event_id, tId);
     })
   );
 };
@@ -142,15 +157,26 @@ export const useMarkAsRead = (roomId: string, threadId?: string) => {
     const hasUnread =
       !receipt || !latestEvent || ReadMarker.hasUnread(receipt, latestEvent, ct.session.userId);
 
+    const mainLatestEvent = threadId ? latestEvent : getLatestMainTimelineEvent(ct, roomId);
+
+    const tasks: Promise<void>[] = [];
+
     if (hasUnread || count > 0) {
-      await ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id, threadId);
+      tasks.push(
+        ct.readMarker.markAsRead(roomId, receiptType, mainLatestEvent?.event_id, threadId)
+      );
     }
 
     // Room-level mark as read must also clear thread read receipts,
     // otherwise the room stays unread until every thread is opened.
+    // Run it independently of the main receipt: if the main receipt target
+    // is unavailable (for example the latest activity is only in a thread),
+    // thread receipts must still be sent.
     if (!threadId) {
-      await markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+      tasks.push(markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent));
     }
+
+    await Promise.allSettled(tasks);
   }, [ct, roomId, threadId, clearNotificationCount, hideActivity, setMarkedRooms]);
 
   return markAsRead;
@@ -176,6 +202,7 @@ export const useMarkMultipleRoomsAsRead = (
       setRoomMarkedUnread(ct, roomId, false);
       const receiptType = hideActivity ? 'm.read.private' : 'm.read';
       const latestEvent = getLatestTimelineEvent(ct, roomId);
+      const mainLatestEvent = getLatestMainTimelineEvent(ct, roomId);
       const n = roomToNotifications.get(roomId);
 
       if (n) {
@@ -183,17 +210,21 @@ export const useMarkMultipleRoomsAsRead = (
         const isUnread = unreadRooms.has(roomId);
 
         if (hasMainNotifications || isUnread) {
-          ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
+          ct.readMarker
+            .markAsRead(roomId, receiptType, mainLatestEvent?.event_id)
+            .catch(() => undefined);
         }
         if (isUnread || n.threads.size > 0) {
-          markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+          markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent).catch(() => undefined);
         }
         return;
       }
 
       if (unreadRooms.has(roomId)) {
-        ct.readMarker.markAsRead(roomId, receiptType, latestEvent?.event_id);
-        markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent);
+        ct.readMarker
+          .markAsRead(roomId, receiptType, mainLatestEvent?.event_id)
+          .catch(() => undefined);
+        markRoomThreadsAsRead(ct, roomId, receiptType, latestEvent).catch(() => undefined);
       }
     });
   }, [ct, rooms, roomToNotifications, unreadRooms, hideActivity, setMarkedRooms]);

@@ -434,11 +434,33 @@ export const useAutoMarkAsRead = (
   markAsRead: () => void
 ) => {
   const alive = useAlive();
+  const attemptedNoDividerMarkerRef = useRef<number | null | undefined>(undefined);
 
   const autoMarkAsRead = useCallback(() => {
     if (!alive()) return;
     if (!atBottomObservable.read) return;
-    if (markerTsRef.current === lastDividerVisibleTs.current) {
+
+    const markerTs = markerTsRef.current;
+    const dividerTs = lastDividerVisibleTs.current;
+
+    // Existing behaviour: the user has seen the unread divider while at the
+    // live end, so the whole room can be marked as read.
+    if (markerTs === dividerTs) {
+      markAsRead();
+      return;
+    }
+
+    // Rooms without an unread divider (already read by receipt timestamp, but
+    // marked unread manually, or unread only because of thread/server
+    // counters) never satisfy the equality check above. When the room is
+    // opened at the live end, still run mark-as-read once for this marker so
+    // m.marked_unread and thread receipts are cleared.
+    if (
+      dividerTs === undefined &&
+      markerTs !== undefined &&
+      attemptedNoDividerMarkerRef.current !== markerTs
+    ) {
+      attemptedNoDividerMarkerRef.current = markerTs;
       markAsRead();
     }
   }, [atBottomObservable, markerTsRef, lastDividerVisibleTs, markAsRead, alive]);

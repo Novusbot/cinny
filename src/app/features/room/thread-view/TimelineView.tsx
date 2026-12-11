@@ -249,6 +249,10 @@ export function TimelineView({ timeline, threadInputRef, editor, eventId }: Time
 
   useObservableValueListener(atBottomObservable, autoMarkAsRead);
 
+  useEffect(() => {
+    if (newDividerVisible) autoMarkAsRead();
+  }, [newDividerVisible, autoMarkAsRead]);
+
   useTimelineContainerResizeStickBottom(
     timeline,
     getScrollElement,

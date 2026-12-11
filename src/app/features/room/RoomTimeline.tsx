@@ -231,6 +231,10 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
 
   useObservableValueListener(atBottomObservable, autoMarkAsRead);
 
+  useEffect(() => {
+    if (newDividerVisible) autoMarkAsRead();
+  }, [newDividerVisible, autoMarkAsRead]);
+
   useTimelineContainerResizeStickBottom(
     timeline,
     getScrollElement,

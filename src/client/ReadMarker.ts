@@ -22,6 +22,13 @@ import { Storage } from './storage';
 import { getReadReceiptId, ReadReceiptObject } from './storage/collections';
 import { ThreadId } from '../types/matrix/room';
 import { RelationType } from '../types/matrix/common';
+import { rContent, rRelatesTo } from './reader';
+
+const getThreadRootId = (event: MessageEventWithoutRoomId): string | undefined => {
+  const relatesTo = rContent.relatesTo(event.content);
+  if (rRelatesTo.relType(relatesTo) !== RelationType.Thread) return undefined;
+  return rRelatesTo.eventId(relatesTo);
+};
 
 export class ReadMarker {
   private readonly queue = new AsyncTaskQueue();
@@ -55,14 +62,16 @@ export class ReadMarker {
   ): Promise<void> {
     const retrier = new MatrixRequestRetrier(sleep);
 
-    // clear locally, sending thread event receipt with "main" as threadId errors.
-    if (eventId) await this.updateStore(roomId, receiptType, eventId, threadId);
-
     const [, latestEventId] = await to(this.fetchTrueLatestEventId(roomId, threadId));
 
     const targetEventId = latestEventId ?? eventId;
 
     if (!targetEventId) return;
+
+    // Clear locally only once we have a target for the requested timeline.
+    // In particular, a thread reply must never be written as the main receipt:
+    // Synapse rejects a "main" receipt for an event related to a thread.
+    await this.updateStore(roomId, receiptType, targetEventId, threadId);
 
     const endpoint = postReceiptEventId({
       pathParams: { roomId, receiptType, eventId: targetEventId },
@@ -100,11 +109,22 @@ export class ReadMarker {
           })
         : getMessages({
             pathParams: { roomId },
-            searchParams: { limit: 1, dir: 'b' },
+            // The latest room event is often a thread reply. Fetch a page and
+            // pick the newest event that belongs to the main timeline so the
+            // "main" receipt is not rejected by the server.
+            searchParams: { limit: 50, dir: 'b' },
           })
     );
     const [err, result] = await parseMatrixResp<GetMessagesOK>(resp);
     if (err) return undefined;
+
+    if (!threadId) {
+      for (let i = result.chunk.length - 1; i >= 0; i -= 1) {
+        const event = result.chunk[i];
+        if (event && !getThreadRootId(event)) return event.event_id;
+      }
+      return undefined;
+    }
 
     const latestEvent = result.chunk.pop();
     return latestEvent?.event_id;
