@@ -146,6 +146,7 @@ git submodule update --init --recursive
   - Чекбоксы выбора, нижняя панель `MessageSelectionBar` с пакетным удалением и пересылкой.
 - **Диалог пересылки (Forward Dialog)** (`src/app/features/forward-dialog/*`):
   - Нативный диалог на Neurone SDK: поиск комнат и личек, комментарий до 5 строк, превью пересылаемого, безопасный заголовок `buildForwardHeader`.
+  - Без поискового запроса список сортируется по активности — по дате последнего сообщения, новые сверху (тот же компаратор, что в списке чатов: `factoryRoomIdByActivityThenName(activityTsScope(ct, roomToLatestEvent), getRoomName)` из `src/app/utils/sort.ts`; при равном timestamp — по алфавиту). Настройка `roomListByActivity` в диалоге не читается. С запросом — порядок релевантности поиска.
 - **Вставка гиперссылок по Cmd+K / Ctrl+K** (`src/app/features/insert-link-dialog/*`, `RoomInput.tsx`):
   - Извлечение выделенного текста в Slate, авто-вставка URL из буфера обмена, форматирование `[text](url)`.
 - **Поиск людей по `@`** (`src/app/hooks/useUserDirectorySearch.ts`, `Search.tsx`):
