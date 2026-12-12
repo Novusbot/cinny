@@ -29,6 +29,17 @@ export const factoryRoomIdByActivity =
     (getLatestEventTs(b) ?? Number.MIN_SAFE_INTEGER) -
     (getLatestEventTs(a) ?? Number.MIN_SAFE_INTEGER);
 
+export const factoryRoomIdByActivityThenName =
+  (
+    getLatestEventTs: (roomId: string) => number | undefined,
+    getRoomName: (roomId: string) => string | undefined
+  ): SortFunc<string> =>
+  (a, b) => {
+    const byActivity = factoryRoomIdByActivity(getLatestEventTs)(a, b);
+    if (byActivity !== 0) return byActivity;
+    return (getRoomName(a) ?? '').localeCompare(getRoomName(b) ?? '', 'ru');
+  };
+
 export const factoryRoomIdByAtoZ =
   (getRoomName: (roomId: string) => string | undefined): SortFunc<string> =>
   (a, b) => {

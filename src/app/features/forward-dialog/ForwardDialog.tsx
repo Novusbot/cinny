@@ -57,6 +57,8 @@ import { getViaServers } from '../../plugins/via-servers';
 import { ensureEncryptionSession } from '../../hooks/useEnsureRoomEncryptionSession';
 import { useRoomCreators } from '../../hooks/useRoomCreators';
 import { useRoomsPowerLevels } from '../../hooks/usePowerLevels';
+import { useRoomsLatestEvent } from '../../hooks/useRoomsLatestEvent';
+import { activityTsScope, factoryRoomIdByActivityThenName } from '../../utils/sort';
 import * as css from './ForwardDialog.css';
 
 const SEARCH_OPTIONS: UseAsyncSearchOptions = {
@@ -99,6 +101,8 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
     return [...new Set([...allRooms, ...directs])].filter((id) => id !== state.roomId);
   }, [allRooms, directs, state.roomId]);
 
+  const roomToLatestEvent = useRoomsLatestEvent(targetRooms);
+
   const getRoomHeroes = useRoomHeroes();
   const getRoomName = useGetRoomName(getRoomHeroes);
   const getRoomAvatar = useGetRoomAvatar(getRoomHeroes);
@@ -121,17 +125,12 @@ export function ForwardDialog({ state }: ForwardDialogProps) {
   const query = result?.query ?? '';
   const roomsToRender = useMemo(() => {
     if (result) return result.items;
-    // Без запроса показываем лички, а не первые 50 комнат: пересылка чаще
-    // идёт в личку, и список должен начинаться с неё.
-    return [...targetRooms].sort((a, b) => {
-      const aDirect = mDirects.has(a) ? 0 : 1;
-      const bDirect = mDirects.has(b) ? 0 : 1;
-      if (aDirect !== bDirect) return aDirect - bDirect;
-      const aName = getRoomName(a) ?? '';
-      const bName = getRoomName(b) ?? '';
-      return aName.localeCompare(bName, 'ru');
-    });
-  }, [result, targetRooms, mDirects, getRoomName]);
+    // Без запроса — тот же порядок, что в списке чатов: сначала комнаты
+    // с самым свежим сообщением. При равном timestamp — по алфавиту.
+    return [...targetRooms].sort(
+      factoryRoomIdByActivityThenName(activityTsScope(ct, roomToLatestEvent), getRoomName)
+    );
+  }, [result, targetRooms, ct, roomToLatestEvent, getRoomName]);
 
   const highlightRegex = useMemo(
     () => (query ? makeHighlightRegex(query.split(' ')) : undefined),
