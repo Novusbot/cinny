@@ -54,6 +54,7 @@ import { ReadReceiptObject } from '../../../../client/storage/collections';
 import { useAlive } from '../../../hooks/useAlive';
 import { useKeyDown } from '../../../hooks/useKeyDown';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
+import { canAutoMarkReadWithoutDivider } from './autoMarkAsRead';
 
 const TimelineViewContext = createContext<TimelineView | null>(null);
 export const TimelineViewProvider = TimelineViewContext.Provider;
@@ -431,7 +432,8 @@ export const useAutoMarkAsRead = (
   atBottomObservable: ObservableValue<boolean>,
   markerTsRef: RefObject<number | undefined>,
   lastDividerVisibleTs: RefObject<number | undefined>,
-  markAsRead: () => void
+  markAsRead: () => void,
+  hasUnread: boolean | undefined
 ) => {
   const alive = useAlive();
   const attemptedNoDividerMarkerRef = useRef<number | null | undefined>(undefined);
@@ -455,15 +457,23 @@ export const useAutoMarkAsRead = (
     // counters) never satisfy the equality check above. When the room is
     // opened at the live end, still run mark-as-read once for this marker so
     // m.marked_unread and thread receipts are cleared.
+    //
+    // Do this only when the timeline is known to have no unread activity.
+    // "dividerTs === undefined" also means "the divider has not been observed
+    // yet", so marking on that alone clears unread messages before the user
+    // can see the New Messages divider or the Jump to Unread control.
     if (
-      dividerTs === undefined &&
-      markerTs !== undefined &&
-      attemptedNoDividerMarkerRef.current !== markerTs
+      canAutoMarkReadWithoutDivider(
+        hasUnread,
+        dividerTs,
+        markerTs,
+        attemptedNoDividerMarkerRef.current
+      )
     ) {
       attemptedNoDividerMarkerRef.current = markerTs;
       markAsRead();
     }
-  }, [atBottomObservable, markerTsRef, lastDividerVisibleTs, markAsRead, alive]);
+  }, [atBottomObservable, markerTsRef, lastDividerVisibleTs, markAsRead, alive, hasUnread]);
 
   return autoMarkAsRead;
 };

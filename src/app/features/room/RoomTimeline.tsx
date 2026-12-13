@@ -45,7 +45,12 @@ import { useTheme } from '../../hooks/useTheme';
 import { useRoomCreatorsTag } from '../../hooks/useRoomCreatorsTag';
 import { usePowerLevelTags, usePowerLevelTagsState } from '../../hooks/usePowerLevelTags';
 import { Timeline } from '../../../client/room';
-import { useObservableValue, useObservableValueListener } from '../../hooks/useObservableValue';
+import { ReadMarker } from '../../../client/ReadMarker';
+import {
+  useObservableValue,
+  useObservableValueListener,
+  useScopedObservableValue,
+} from '../../hooks/useObservableValue';
 import { useClient } from '../../hooks/useClient';
 import { useRoomMembersAPI, useRoomMembersAPIWithCache } from '../../hooks/useRoomMembers';
 import { useGetRoomName } from '../../hooks/storage/useGetRoomName';
@@ -179,6 +184,17 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
   const getScrollElement = useCallback(() => scrollRef.current, []);
 
   const readReceipt = useUserReadReceipt();
+  const latestEvent = useScopedObservableValue(
+    ct.roomToLatestEvent,
+    useCallback((roomToLatestEvent) => roomToLatestEvent.get(roomId), [roomId])
+  );
+  // Same condition UnreadControls uses to decide whether to show the
+  // "Jump to Unread" control. Undefined means the state is not loaded yet,
+  // so auto-mark must not run.
+  const hasUnread =
+    readReceipt && latestEvent
+      ? ReadMarker.hasUnread(readReceipt, latestEvent, ct.session.userId)
+      : undefined;
 
   const [eventLoading, setEventLoading] = useState(false);
   useTimelinePrefetch(timeline, PAGINATION_LIMIT, !eventLoading);
@@ -219,7 +235,8 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
     atBottomObservable,
     markerTsRef,
     lastDividerVisibleTs,
-    markAsRead
+    markAsRead,
+    hasUnread
   );
 
   useMessageArrive(

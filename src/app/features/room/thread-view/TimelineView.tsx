@@ -41,6 +41,7 @@ import { useTheme } from '../../../hooks/useTheme';
 import { useRoomCreatorsTag } from '../../../hooks/useRoomCreatorsTag';
 import { usePowerLevelTags, usePowerLevelTagsState } from '../../../hooks/usePowerLevelTags';
 import { ThreadTimeline } from '../../../../client/room/ThreadTimeline';
+import { ReadMarker } from '../../../../client/ReadMarker';
 import { useObservableValue, useObservableValueListener } from '../../../hooks/useObservableValue';
 import { useClient } from '../../../hooks/useClient';
 import { useRoomMembersAPI, useRoomMembersAPIWithCache } from '../../../hooks/useRoomMembers';
@@ -197,6 +198,14 @@ export function TimelineView({ timeline, threadInputRef, editor, eventId }: Time
   const getScrollElement = useCallback(() => scrollRef.current, []);
 
   const readReceipt = useUserReadReceipt(timeline.threadId);
+  const latestEvent = threadMeta?.latestReplyEvent;
+  // Same condition ThreadUnreadControls uses to decide whether to show the
+  // "Jump to Unread" control. Undefined means the state is not loaded yet,
+  // so auto-mark must not run.
+  const hasUnread =
+    readReceipt && latestEvent
+      ? ReadMarker.hasUnread(readReceipt, latestEvent, ct.session.userId)
+      : undefined;
 
   const [eventLoading, setEventLoading] = useState(false);
   useTimelinePrefetch(timeline, PAGINATION_LIMIT, !eventLoading);
@@ -237,7 +246,8 @@ export function TimelineView({ timeline, threadInputRef, editor, eventId }: Time
     atBottomObservable,
     markerTsRef,
     lastDividerVisibleTs,
-    markAsRead
+    markAsRead,
+    hasUnread
   );
 
   useMessageArrive(
