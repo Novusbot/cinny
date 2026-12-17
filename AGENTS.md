@@ -149,6 +149,7 @@ git submodule update --init --recursive
   - Без поискового запроса список сортируется по активности — по дате последнего сообщения, новые сверху (тот же компаратор, что в списке чатов: `factoryRoomIdByActivityThenName(activityTsScope(ct, roomToLatestEvent), getRoomName)` из `src/app/utils/sort.ts`; при равном timestamp — по алфавиту). Настройка `roomListByActivity` в диалоге не читается. С запросом — порядок релевантности поиска.
 - **Вставка гиперссылок по Cmd+K / Ctrl+K** (`src/app/features/insert-link-dialog/*`, `RoomInput.tsx`):
   - Извлечение выделенного текста в Slate, авто-вставка URL из буфера обмена, форматирование `[text](url)`.
+  - В десктопе буфер читается через `@tauri-apps/plugin-clipboard-manager` (при наличии `__TAURI_INTERNALS__`), в вебе — через `navigator.clipboard.readText()`. Не заменять нативный вызов на Web API: в WKWebView на macOS он показывает системное меню «Paste» и требует лишний клик перед открытием диалога.
 - **Поиск людей по `@`** (`src/app/hooks/useUserDirectorySearch.ts`, `Search.tsx`):
   - Запрос к Matrix User Directory homeserver'а при префиксе `@`, быстрый переход к созданию лички.
 - **Контекстный Cmd+F** (`src/app/features/search/Search.tsx`):
