@@ -50,9 +50,9 @@ import {
   UnreadNotificationsObject,
   UnreadThreadNotificationsObject,
 } from '../storage/collections';
-import { ThreadId } from '../../types/matrix/room';
+import { MessageEvent, ThreadId } from '../../types/matrix/room';
 import { getLatestEventSyncFilter } from '../filter';
-import { redacted, replacement } from '../room/relations';
+import { getRedactedEventId, redacted, replacement } from '../room/relations';
 
 export const writeAccountData = async (
   ct: ClientContext,
@@ -226,6 +226,27 @@ export const writeJoinRoomMember = async (
   await ct.storage.joinRoomMember.write.putMultiple(roomMemberObjects);
 };
 
+const findPreviousLatestEvent = (
+  ct: ClientContext,
+  roomId: string,
+  redactedEventIds: ReadonlySet<string>
+): MessageEventWithoutRoomId | undefined => {
+  const timeline = ct.roomToTimeline.read.get(roomId);
+  if (!timeline) return undefined;
+
+  const { events } = timeline.batch.read.messages;
+  const knownRedacted = timeline.relations.redacted.read;
+
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i];
+    if (redacted(event)) continue;
+    if (redactedEventIds.has(event.event_id) || knownRedacted.has(event.event_id)) continue;
+    return event;
+  }
+
+  return undefined;
+};
+
 export const writeJoinRoomLatestEvent = async (
   ct: ClientContext,
   joinRooms: string[],
@@ -233,6 +254,7 @@ export const writeJoinRoomLatestEvent = async (
   fromRegularSync?: boolean
 ): Promise<void> => {
   const roomLatestEventObjects: JoinRoomLatestEventObject[] = [];
+  const roomsToDelete: string[] = [];
 
   const latestEventFilter = getLatestEventSyncFilter();
   const supportedTypes = latestEventFilter.room?.timeline?.types ?? [];
@@ -242,23 +264,61 @@ export const writeJoinRoomLatestEvent = async (
     const { events } = joinRoom.timeline ?? {};
     if (!events) return;
 
+    const redactedEventIds = new Set<string>();
+    events.forEach((event) => {
+      if (event.type === MessageEvent.RoomRedaction) {
+        const redactedEventId = getRedactedEventId(event);
+        if (redactedEventId) redactedEventIds.add(redactedEventId);
+      } else if (redacted(event)) {
+        redactedEventIds.add(event.event_id);
+      }
+    });
+
     for (let i = events.length - 1; i >= 0; i -= 1) {
       const event = events[i];
       const allow = fromRegularSync
         ? supportedTypes.includes(event.type) && !replacement(event)
         : supportedTypes.includes(event.type);
 
-      if (allow && !redacted(event)) {
+      if (allow && !redacted(event) && !redactedEventIds.has(event.event_id)) {
         roomLatestEventObjects.push({
           id: roomId,
           event,
         });
-        break;
+        return;
       }
+    }
+
+    // A redaction-only sync has no supported message event, so refresh the
+    // stored preview from the loaded timeline instead of keeping the deleted one.
+    if (!fromRegularSync || redactedEventIds.size === 0) return;
+
+    const currentLatestEvent = ct.roomToLatestEvent.read.get(roomId);
+    if (!currentLatestEvent) return;
+
+    const timeline = ct.roomToTimeline.read.get(roomId);
+    const currentIsRedacted =
+      redacted(currentLatestEvent) ||
+      redactedEventIds.has(currentLatestEvent.event_id) ||
+      Boolean(timeline?.relations.redacted.read.has(currentLatestEvent.event_id));
+
+    if (!currentIsRedacted) return;
+
+    const previousEvent = findPreviousLatestEvent(ct, roomId, redactedEventIds);
+    if (previousEvent) {
+      roomLatestEventObjects.push({
+        id: roomId,
+        event: previousEvent,
+      });
+    } else {
+      roomsToDelete.push(roomId);
     }
   });
 
   await ct.storage.joinRoomLatestEvent.write.putMultiple(roomLatestEventObjects);
+  if (roomsToDelete.length > 0) {
+    await ct.storage.joinRoomLatestEvent.write.deleteMultiple(roomsToDelete);
+  }
 };
 export const writeReadReceipt = async (
   ct: ClientContext,

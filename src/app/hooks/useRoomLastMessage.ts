@@ -65,20 +65,23 @@ const isRedacted = (
   );
 };
 
-export const useRoomLastMessage = (
-  roomId: string
-): LastMessageInfo | undefined => {
+export const useRoomLastMessage = (roomId: string): LastMessageInfo | undefined => {
   const ct = useClient();
 
   const [lastMessage, setLastMessage] = useState<LastMessageInfo | undefined>();
   const activeRef = useRef(true);
   const decryptionUnsubRef = useRef<(() => void) | undefined>();
+  const currentEventIdRef = useRef<string | undefined>(undefined);
+
+  const clearDecryptionSub = useCallback(() => {
+    decryptionUnsubRef.current?.();
+    decryptionUnsubRef.current = undefined;
+  }, []);
 
   const extractMessageInfo = useCallback(
     (event: MessageEventWithoutRoomId | undefined): LastMessageInfo | undefined => {
       if (!event) {
-        decryptionUnsubRef.current?.();
-        decryptionUnsubRef.current = undefined;
+        clearDecryptionSub();
         return undefined;
       }
 
@@ -92,6 +95,7 @@ export const useRoomLastMessage = (
         let decrypted: MessageEventWithoutRoomId | undefined;
 
         if (currentDecryption instanceof EventDecryptionSuccess) {
+          clearDecryptionSub();
           decrypted = currentDecryption.event;
         } else {
           // If idle, trigger decryption in background without blocking
@@ -100,18 +104,22 @@ export const useRoomLastMessage = (
           }
 
           // Subscribe once for success; unsubscribe immediately upon success or error
-          decryptionUnsubRef.current?.();
+          clearDecryptionSub();
           const unsub = encEvent.decryption.subscribe((status) => {
             if (status instanceof EventDecryptionSuccess) {
               unsub();
-              decryptionUnsubRef.current = undefined;
-              if (activeRef.current) {
+              if (decryptionUnsubRef.current === unsub) {
+                decryptionUnsubRef.current = undefined;
+              }
+              if (activeRef.current && currentEventIdRef.current === event.event_id) {
                 const info = extractMessageInfo(event);
                 if (activeRef.current && info) setLastMessage(info);
               }
             } else if (status instanceof EventDecryptionError) {
               unsub();
-              decryptionUnsubRef.current = undefined;
+              if (decryptionUnsubRef.current === unsub) {
+                decryptionUnsubRef.current = undefined;
+              }
             }
           });
           decryptionUnsubRef.current = unsub;
@@ -124,8 +132,7 @@ export const useRoomLastMessage = (
           body = '🔒 Зашифрованное сообщение';
         }
       } else {
-        decryptionUnsubRef.current?.();
-        decryptionUnsubRef.current = undefined;
+        clearDecryptionSub();
 
         body = formatMessageBody(event);
       }
@@ -138,7 +145,7 @@ export const useRoomLastMessage = (
         timestamp: event.origin_server_ts ? new Date(event.origin_server_ts) : null,
       };
     },
-    [ct, roomId]
+    [ct, roomId, clearDecryptionSub]
   );
 
   useEffect(() => {
@@ -158,14 +165,15 @@ export const useRoomLastMessage = (
     const update = () => {
       let event = ct.roomToLatestEvent.read.get(roomId);
       const timeline = ct.roomToTimeline.read.get(roomId);
+      const redactedSet = timeline?.relations.redacted.read;
 
-      if (event && isRedacted(event, timeline?.relations.redacted.read)) {
+      if (!event || isRedacted(event, redactedSet)) {
         if (timeline) {
           const events = timeline.batch.read.messages.events;
           let prevEvent: MessageEventWithoutRoomId | undefined;
           for (let i = events.length - 1; i >= 0; i -= 1) {
             const ev = events[i];
-            if (!isRedacted(ev, timeline.relations.redacted.read)) {
+            if (!isRedacted(ev, redactedSet)) {
               prevEvent = ev;
               break;
             }
@@ -181,6 +189,7 @@ export const useRoomLastMessage = (
       }
       hasProcessed = true;
       lastProcessedEventId = event?.event_id;
+      currentEventIdRef.current = event?.event_id;
       const info = extractMessageInfo(event);
       if (activeRef.current) {
         setLastMessage(info);
@@ -216,10 +225,9 @@ export const useRoomLastMessage = (
       unsubscribe();
       unsubRoomToTimeline();
       clearTimelineSubs();
-      decryptionUnsubRef.current?.();
-      decryptionUnsubRef.current = undefined;
+      clearDecryptionSub();
     };
-  }, [ct, roomId, extractMessageInfo]);
+  }, [ct, roomId, extractMessageInfo, clearDecryptionSub]);
 
   return lastMessage;
 };
