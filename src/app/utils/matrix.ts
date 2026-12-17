@@ -122,19 +122,30 @@ export const decryptFile = async (
 export type UploadContent = File | Blob;
 
 export const getUserDirectRooms = (ct: ClientContext, userId: string): string[] => {
-  const rooms = Object.keys(ct.roomToSummary.read);
-  const directRooms = rooms.filter((roomId) => {
-    const summary = ct.roomToSummary.read.get(roomId);
-    const heroes = summary?.['m.heroes'];
-    return (
-      Array.isArray(heroes) &&
-      heroes.length === 1 &&
-      heroes[1] === userId &&
-      ct.directRooms.read.has(roomId)
-    );
+  const joinedRooms = ct.rooms.join.read;
+  const directRooms = new Set<string>();
+
+  ct.directRoomToUser.read.forEach((directUserId, roomId) => {
+    if (directUserId === userId && joinedRooms.includes(roomId)) {
+      directRooms.add(roomId);
+    }
   });
 
-  return directRooms;
+  Object.keys(ct.roomToSummary.read).forEach((roomId) => {
+    const summary = ct.roomToSummary.read.get(roomId);
+    const heroes = summary?.['m.heroes'];
+    if (
+      Array.isArray(heroes) &&
+      heroes.length === 1 &&
+      heroes[0] === userId &&
+      ct.directRooms.read.has(roomId) &&
+      joinedRooms.includes(roomId)
+    ) {
+      directRooms.add(roomId);
+    }
+  });
+
+  return Array.from(directRooms);
 };
 
 export const guessDmRoomUserId = (members: JoinRoomMemberObject[], myUserId: string): string => {
