@@ -20,6 +20,7 @@ import { useAtom } from 'jotai';
 import { isKeyHotkey } from 'is-hotkey';
 import { ReactEditor } from 'slate-react';
 import { Editor } from 'slate';
+import { readText as readTauriClipboard } from '@tauri-apps/plugin-clipboard-manager';
 import { Box, Checkbox, Icon, IconButton, Icons, Line, PopOut, Scroll, Text, config } from 'folds';
 
 import {
@@ -82,6 +83,8 @@ import { useUploadItems } from './hooks/useUploadItems';
 import { useUploadsAtom } from './hooks/useUploadsAtom';
 import { useObservableValue } from '../../hooks/useObservableValue';
 import { useClient } from '../../hooks/useClient';
+
+const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 interface RoomInputProps {
   editor: Editor;
@@ -205,6 +208,9 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
           const selectedText = editor.selection ? Editor.string(editor, editor.selection) : '';
           const readClipboard = async (): Promise<string> => {
             try {
+              if (isTauri()) {
+                return (await readTauriClipboard()) ?? '';
+              }
               if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
                 return (await navigator.clipboard.readText()) ?? '';
               }
