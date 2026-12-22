@@ -17,6 +17,7 @@ import {
 } from '../../client/decryption';
 import { redacted } from '../../client/room/relations';
 import { Timeline } from '../../client/room';
+import { formattedBodyToPreviewText } from '../utils/messagePreview';
 
 export interface LastMessageInfo {
   senderId: string | null;
@@ -46,10 +47,11 @@ const formatMessageBody = (event: MessageEventWithoutRoomId): string | undefined
   if (event.type === 'm.sticker') {
     return 'Стикер';
   }
-  if (content?.body) {
-    return content.body;
+  const body = content?.body;
+  if (typeof body === 'string' && /\S/.test(body)) {
+    return body;
   }
-  return undefined;
+  return formattedBodyToPreviewText(content?.formatted_body);
 };
 
 const isRedacted = (
