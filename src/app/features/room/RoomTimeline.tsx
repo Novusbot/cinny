@@ -65,6 +65,7 @@ import {
   useFocusItem,
   useGetItemElement,
   useJumpHandlers,
+  useMarkAsReadOnRoomVisible,
   useMessageArrive,
   useMessageEditorOutOfViewFocus,
   useNewDividerVisiblity,
@@ -246,11 +247,9 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
     }, [autoMarkAsRead])
   );
 
-  useObservableValueListener(atBottomObservable, autoMarkAsRead);
+  useMarkAsReadOnRoomVisible(newDividerVisible, focused, autoMarkAsRead);
 
-  useEffect(() => {
-    if (newDividerVisible) autoMarkAsRead();
-  }, [newDividerVisible, autoMarkAsRead]);
+  useObservableValueListener(atBottomObservable, autoMarkAsRead);
 
   useTimelineContainerResizeStickBottom(
     timeline,

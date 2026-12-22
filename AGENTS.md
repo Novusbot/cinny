@@ -14,9 +14,9 @@
 > Любое изменение веб-клиента считается незавершённым, пока оно не проверено в десктопе.
 > После пуша в `cinny/dev` обязательно обнови submodule в `cinny-desktop`, пересобери приложение и проверь артефакты — см. §5.4.
 
-- **Текущая версия форка:** `5.0.2` (релизный тег: `v5.0.2-tg.1`)
-- **Базовый апстрим:** Cinny `v5.0.2`
-- **Ключевое архитектурное отличие v5:** Cinny v5 полностью отказался от `matrix-js-sdk` в пользу собственного SDK **Neurone** (`neurone` 0.0.11) и слоя `ClientContext` (`src/client/`). Импорт `matrix-js-sdk` в коде `src/app` и `src/client` **строго запрещён**.
+- **Текущая версия форка:** `5.0.3` (релизный тег: `v5.0.3-tg.1`)
+- **Базовый апстрим:** Cinny `v5.0.3`
+- **Ключевое архитектурное отличие v5:** Cinny v5 полностью отказался от `matrix-js-sdk` в пользу собственного SDK **Neurone** (`neurone` 0.0.12) и слоя `ClientContext` (`src/client/`). Импорт `matrix-js-sdk` в коде `src/app` и `src/client` **строго запрещён**.
 
 Полный список изменений документирован в:
 - `CINNY_TG_MOD_CHANGELOG.md`
@@ -43,7 +43,7 @@
 | Путь | `cinny-desktop/cinny` |
 | URL | `https://github.com/Novusbot/cinny.git` |
 | Ветка | `dev` |
-| Состояние | запинен на тег форка (например `v5.0.2-tg.1`) |
+| Состояние | запинен на тег форка (например `v5.0.3-tg.1`) |
 
 Обновить submodule до свежего состояния:
 ```bash
@@ -226,35 +226,35 @@ npm run tauri build -- --bundles app
 ## 6. Синхронизация версий и релизы
 
 Версия синхронизируется в следующих местах:
-1. `cinny/package.json` $\rightarrow$ `"version": "5.0.2"`
-2. `cinny-desktop/package.json` и `cinny-desktop/package-lock.json` $\rightarrow$ `"version": "5.0.2"`
-3. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.2"`
+1. `cinny/package.json` $\rightarrow$ `"version": "5.0.3"`
+2. `cinny-desktop/package.json` и `cinny-desktop/package-lock.json` $\rightarrow$ `"version": "5.0.3"`
+3. `cinny-desktop/src-tauri/Cargo.toml` $\rightarrow$ `version = "5.0.3"`
 4. `cinny-desktop/src-tauri/Cargo.lock` (обновляется через `cargo update --workspace`)
-5. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.2"`
+5. `cinny-desktop/src-tauri/tauri.conf.json` $\rightarrow$ `"version": "5.0.3"`
 
 Канонический способ обновить версию десктопа (обновляет npm-версии, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` и переключает submodule на последний тег):
 ```bash
 cd /Users/spikalov/Проекты/Matrix/cinny-desktop
-npm run bump 5.0.2
+npm run bump 5.0.3
 ```
 
 Теги форка веба используют суффикс `-tg.N`:
-- `v5.0.2-tg.1`
+- `v5.0.3-tg.1`
 
 ### Порядок публикации обновления:
 1. В репозитории `cinny` зафиксировать изменения на ветке `dev`.
 2. Запушить `dev` и тег в origin:
    ```bash
    git push origin dev
-   git push origin v5.0.2-tg.1
+   git push origin v5.0.3-tg.1
    ```
 3. В репозитории `cinny-desktop` обновить submodule:
    ```bash
    cd /Users/spikalov/Проекты/Matrix/cinny-desktop
    git -C cinny fetch origin --tags
-   git -C cinny checkout v5.0.2-tg.1
+   git -C cinny checkout v5.0.3-tg.1
    git add cinny
-   git commit -m "chore: запинить submodule cinny на v5.0.2-tg.1"
+   git commit -m "chore: запинить submodule cinny на v5.0.3-tg.1"
    git push origin dev
    ```
 4. Собрать локально macOS-десктоп: `npm run tauri build` и убедиться, что собрались и `.app`, и `.dmg` (§5.3–5.4).

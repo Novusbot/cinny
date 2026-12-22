@@ -29,5 +29,8 @@
   "hashRouter": {
     "enabled": true,
     "basename": "/"
+  },
+  "features": {
+    "emailNotifications": true
   }
 }

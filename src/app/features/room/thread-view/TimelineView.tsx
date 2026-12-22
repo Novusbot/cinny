@@ -56,6 +56,7 @@ import {
   useFocusItem,
   useGetItemElement,
   useJumpHandlers,
+  useMarkAsReadOnRoomVisible,
   useMessageArrive,
   useMessageEditorOutOfViewFocus,
   useNewDividerVisiblity,
@@ -257,11 +258,9 @@ export function TimelineView({ timeline, threadInputRef, editor, eventId }: Time
     }, [autoMarkAsRead])
   );
 
-  useObservableValueListener(atBottomObservable, autoMarkAsRead);
+  useMarkAsReadOnRoomVisible(newDividerVisible, focused, autoMarkAsRead);
 
-  useEffect(() => {
-    if (newDividerVisible) autoMarkAsRead();
-  }, [newDividerVisible, autoMarkAsRead]);
+  useObservableValueListener(atBottomObservable, autoMarkAsRead);
 
   useTimelineContainerResizeStickBottom(
     timeline,
