@@ -9,7 +9,7 @@ Please see LICENSE file in root of repository for full details.
 
 import to from 'await-to-js';
 import { MatrixRequest, parseMatrixResp } from 'neurone/lib/matrix-request';
-import { MessageEventWithoutRoomId, ReceiptType } from 'neurone/lib/api/types';
+import { ClientEvent, MessageEventWithoutRoomId, ReceiptType } from 'neurone/lib/api/types';
 import {
   getMessages,
   GetMessagesOK,
@@ -20,14 +20,24 @@ import { AsyncTaskQueue, MatrixRequestRetrier, sleep } from 'neurone/lib/utils';
 import { getRelationsRelType } from 'neurone/lib/api/matrix/client/v1/rooms';
 import { Storage } from './storage';
 import { getReadReceiptId, ReadReceiptObject } from './storage/collections';
-import { ThreadId } from '../types/matrix/room';
+import { MessageEvent, ThreadId } from '../types/matrix/room';
 import { RelationType } from '../types/matrix/common';
 import { rContent, rRelatesTo } from './reader';
 
-const getThreadRootId = (event: MessageEventWithoutRoomId): string | undefined => {
-  const relatesTo = rContent.relatesTo(event.content);
-  if (rRelatesTo.relType(relatesTo) !== RelationType.Thread) return undefined;
-  return rRelatesTo.eventId(relatesTo);
+const SUPPORTED_TIMELINE_TYPES = new Set<string>([
+  MessageEvent.RoomMessage,
+  MessageEvent.RoomMessageEncrypted,
+  MessageEvent.Sticker,
+]);
+
+// A main-thread read receipt must point to a real main-timeline message.
+// Relation events such as reactions (m.annotation), edits (m.replace) or
+// references are returned by /messages too, but the server rejects a "main"
+// receipt for them ("event_id ... is not related to thread main").
+const isMainTimelineEvent = (event: ClientEvent): boolean => {
+  if ('state_key' in event) return false;
+  if (!SUPPORTED_TIMELINE_TYPES.has(event.type)) return false;
+  return rRelatesTo.relType(rContent.relatesTo(event.content)) === undefined;
 };
 
 export class ReadMarker {
@@ -109,10 +119,14 @@ export class ReadMarker {
           })
         : getMessages({
             pathParams: { roomId },
-            // The latest room event is often a thread reply. Fetch a page and
-            // pick the newest event that belongs to the main timeline so the
-            // "main" receipt is not rejected by the server.
-            searchParams: { limit: 50, dir: 'b' },
+            // The latest room events are often thread replies or relations
+            // (reactions, edits). Fetch message events and pick the newest
+            // actual main-timeline message so the "main" receipt is accepted.
+            searchParams: {
+              limit: 50,
+              dir: 'b',
+              filter: JSON.stringify({ types: Array.from(SUPPORTED_TIMELINE_TYPES) }),
+            },
           })
     );
     const [err, result] = await parseMatrixResp<GetMessagesOK>(resp);
@@ -121,9 +135,9 @@ export class ReadMarker {
     if (!threadId) {
       // Do not rely on chunk ordering here: pick the newest main-timeline
       // event by timestamp in the fetched page.
-      let latestMainEvent: MessageEventWithoutRoomId | undefined;
+      let latestMainEvent: ClientEvent | undefined;
       result.chunk.forEach((event) => {
-        if (!event || getThreadRootId(event)) return;
+        if (!event || !isMainTimelineEvent(event)) return;
         if (!latestMainEvent || event.origin_server_ts > latestMainEvent.origin_server_ts) {
           latestMainEvent = event;
         }
