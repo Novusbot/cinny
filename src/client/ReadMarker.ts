@@ -24,19 +24,14 @@ import { MessageEvent, ThreadId } from '../types/matrix/room';
 import { RelationType } from '../types/matrix/common';
 import { rContent, rRelatesTo } from './reader';
 
-const SUPPORTED_TIMELINE_TYPES = new Set<string>([
-  MessageEvent.RoomMessage,
-  MessageEvent.RoomMessageEncrypted,
-  MessageEvent.Sticker,
-]);
-
-// A main-thread read receipt must point to a real main-timeline message.
-// Relation events such as reactions (m.annotation), edits (m.replace) or
-// references are returned by /messages too, but the server rejects a "main"
-// receipt for them ("event_id ... is not related to thread main").
-const isMainTimelineEvent = (event: ClientEvent): boolean => {
-  if ('state_key' in event) return false;
-  if (!SUPPORTED_TIMELINE_TYPES.has(event.type)) return false;
+// A main-thread read receipt must point to the newest event in the main
+// timeline, not just the newest message: unread notifications can stay
+// attached to trailing membership/redaction events after the last message.
+// Relation events (thread replies, reactions, edits, references) must be
+// skipped because the server rejects a "main" receipt on them
+// ("event_id ... is not related to thread main").
+const isMainTimelineReceiptTarget = (event: ClientEvent): boolean => {
+  if (event.type === MessageEvent.Reaction) return false;
   return rRelatesTo.relType(rContent.relatesTo(event.content)) === undefined;
 };
 
@@ -119,13 +114,13 @@ export class ReadMarker {
           })
         : getMessages({
             pathParams: { roomId },
-            // The latest room events are often thread replies or relations
-            // (reactions, edits). Fetch message events and pick the newest
-            // actual main-timeline message so the "main" receipt is accepted.
+            // The latest room events are often reactions. Skip them server-side
+            // and pick the newest non-relation event from the response so the
+            // "main" receipt advances past all trailing events.
             searchParams: {
               limit: 50,
               dir: 'b',
-              filter: JSON.stringify({ types: Array.from(SUPPORTED_TIMELINE_TYPES) }),
+              filter: JSON.stringify({ not_types: [MessageEvent.Reaction] }),
             },
           })
     );
@@ -137,7 +132,7 @@ export class ReadMarker {
       // event by timestamp in the fetched page.
       let latestMainEvent: ClientEvent | undefined;
       result.chunk.forEach((event) => {
-        if (!event || !isMainTimelineEvent(event)) return;
+        if (!event || !isMainTimelineReceiptTarget(event)) return;
         if (!latestMainEvent || event.origin_server_ts > latestMainEvent.origin_server_ts) {
           latestMainEvent = event;
         }
