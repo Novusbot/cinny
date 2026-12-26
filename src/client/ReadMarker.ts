@@ -92,6 +92,49 @@ export class ReadMarker {
     }
   }
 
+  private async fetchLatestMainTimelineEventId(
+    roomId: string,
+    from?: string,
+    page = 0
+  ): Promise<string | undefined> {
+    const PAGE_LIMIT = 50;
+    const MAX_PAGES = 10;
+    if (page >= MAX_PAGES) return undefined;
+
+    const resp = await this.request(
+      getMessages({
+        pathParams: { roomId },
+        // The latest room events are often reactions. Skip them server-side
+        // and pick the newest non-relation event from the response so the
+        // "main" receipt advances past all trailing events.
+        searchParams: {
+          limit: PAGE_LIMIT,
+          dir: 'b',
+          from,
+          filter: JSON.stringify({ not_types: [MessageEvent.Reaction] }),
+        },
+      })
+    );
+    const [err, result] = await parseMatrixResp<GetMessagesOK>(resp);
+    if (err) return undefined;
+
+    // Do not rely on chunk ordering here: pick the newest main-timeline
+    // event by timestamp in the fetched page. If the whole page consists
+    // of relation events (thread replies, edits, etc.), continue backwards.
+    let latestMainEvent: ClientEvent | undefined;
+    result.chunk.forEach((event) => {
+      if (!event || !isMainTimelineReceiptTarget(event)) return;
+      if (!latestMainEvent || event.origin_server_ts > latestMainEvent.origin_server_ts) {
+        latestMainEvent = event;
+      }
+    });
+    if (latestMainEvent) return latestMainEvent.event_id;
+
+    const nextFrom = result.end;
+    if (!nextFrom || nextFrom === from) return undefined;
+    return this.fetchLatestMainTimelineEventId(roomId, nextFrom, page + 1);
+  }
+
   // fetch the actual latest event from the server.
   // our store JoinRoomLatestEvent only keep event that
   // we render in timeline, and it might not be the true latest event
@@ -99,46 +142,23 @@ export class ReadMarker {
     roomId: string,
     threadId?: string
   ): Promise<string | undefined> {
+    if (!threadId) return this.fetchLatestMainTimelineEventId(roomId);
+
     const resp = await this.request(
-      threadId
-        ? getRelationsRelType({
-            pathParams: {
-              roomId,
-              eventId: threadId,
-              relType: RelationType.Thread,
-            },
-            searchParams: {
-              dir: 'b',
-              limit: 1,
-            },
-          })
-        : getMessages({
-            pathParams: { roomId },
-            // The latest room events are often reactions. Skip them server-side
-            // and pick the newest non-relation event from the response so the
-            // "main" receipt advances past all trailing events.
-            searchParams: {
-              limit: 50,
-              dir: 'b',
-              filter: JSON.stringify({ not_types: [MessageEvent.Reaction] }),
-            },
-          })
+      getRelationsRelType({
+        pathParams: {
+          roomId,
+          eventId: threadId,
+          relType: RelationType.Thread,
+        },
+        searchParams: {
+          dir: 'b',
+          limit: 1,
+        },
+      })
     );
     const [err, result] = await parseMatrixResp<GetMessagesOK>(resp);
     if (err) return undefined;
-
-    if (!threadId) {
-      // Do not rely on chunk ordering here: pick the newest main-timeline
-      // event by timestamp in the fetched page.
-      let latestMainEvent: ClientEvent | undefined;
-      result.chunk.forEach((event) => {
-        if (!event || !isMainTimelineReceiptTarget(event)) return;
-        if (!latestMainEvent || event.origin_server_ts > latestMainEvent.origin_server_ts) {
-          latestMainEvent = event;
-        }
-      });
-      return latestMainEvent?.event_id;
-    }
 
     const latestEvent = result.chunk.pop();
     return latestEvent?.event_id;
